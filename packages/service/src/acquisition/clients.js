@@ -262,7 +262,19 @@ export function clients(store, {clientRoot, immutableClients = false, settleMs =
   // Take in a download that matched Factorio's published checksum. It replaces what this folder held before,
   // which can have been another edition.
   async function install(name) {
-    const row = await examine(resolve(clientRoot), name, {fresh: true});
+    let row;
+    // Whoever hears of the new folder can look at it at the same time. Its files are only read once, because that takes
+    // long. A look that found something else compared the folder with what it held before.
+    while (row?.verification !== "verified" && rereading.has(name)) {
+      await rereading.get(name).catch(() => {});
+      row = records.get(identity(["client", name]));
+    }
+    if (row?.verification !== "verified") {
+      await once(rereading, name, async () => {
+        row = await examine(resolve(clientRoot), name, {fresh: true});
+        looked.set(name, Date.now());
+      });
+    }
     if (!row.manifest) records.delete(row.id);
     tell();
     await save();

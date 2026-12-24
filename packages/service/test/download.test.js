@@ -9,7 +9,8 @@ import test from "node:test";
 import {setTimeout as wait} from "node:timers/promises";
 import {describeMount} from "../src/acquisition/storage.js";
 import {listen, openService} from "../src/index.js";
-import {readRecord, writeRecord} from "../src/storage/store.js";
+import {sources} from "../src/acquisition/sources.js";
+import {openStore, readRecord, writeRecord} from "../src/storage/store.js";
 import {base, emitDump, game, installation, sha} from "../../../test/fixtures/installation.mjs";
 import {failing, replace} from "./faulty.mjs";
 
@@ -97,6 +98,42 @@ test("a missing client is downloaded, verified and used by the waiting pack", {s
   const again = await openService(f.options);
   t.after(() => again.close());
   assert.equal(again.dashboard().clients[0].verification, "verified");
+});
+
+test("the files of a download are read once, although its pack is selected again as soon as the folder is announced", {skip: !supported}, async t => {
+  const f = await site(t), retries = [];
+  await f.api.select(selection, spec, {packId: 1});
+  f.api.onChange(({parts}) => { if (parts.includes("selections")) retries.push(f.api.select(selection, spec, {packId: 1})); });
+  f.api.downloadClient(wanted);
+  assert.equal((await f.settled()).phase, "ready");
+  await t.waitFor(() => assert.equal(f.api.pointer(selection).phase, "available"), {timeout: 20_000});
+  await Promise.all(retries);
+  assert.equal(f.api.stats().acquisition.installations, 1);
+});
+
+test("a new folder that somebody looks at already is only read again if it holds another build than before", async t => {
+  const f = await installation(t), clientRoot = join(f.dir, "clients"), directory = join(clientRoot, game);
+  await mkdir(clientRoot);
+  await rename(f.client, directory);
+  const program = join(directory, "bin", process.arch === "arm64" ? "arm64" : "x64");
+  await mkdir(program, {recursive: true});
+  await rename(join(directory, "test-client"), join(program, windows ? "factorio.exe" : "factorio"));
+  const {registry, stats} = sources(await openStore(join(f.dir, "private")), {clientRoot, settleMs: 300, recheckMs: 0});
+  const together = async () => {
+    const before = stats.installations, looking = registry.look(game);
+    // It has found the folder and waits a moment to see whether that still grows.
+    await wait(100);
+    const row = await registry.install(game);
+    await looking;
+    return [row.verification, registry.list().length, stats.installations - before];
+  };
+  assert.deepEqual(await together(), ["verified", 1, 1]);
+  const [{manifest}] = registry.list();
+  // Another build takes its place, and the look still expects the earlier one.
+  await writeFile(join(directory, "data", "base", "another.txt"), "another build");
+  registry.list()[0].verification = "changed";
+  assert.deepEqual(await together(), ["verified", 1, 1]);
+  assert.notEqual(registry.list()[0].manifest, manifest);
 });
 
 test("an interrupted download continues from where it stopped", {skip: !supported}, async t => {
