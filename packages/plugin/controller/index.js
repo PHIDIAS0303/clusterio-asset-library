@@ -363,25 +363,24 @@ export default async function setupController({controller, plugin, logger: outpu
     use({job, status, error}) {
       if (job !== current || job.busy) return;
       if (error) {
-        // An attempt tells an outage from a refusal, and only a refusal withdraws the artwork. That can't wait for the
-        // next attempt that is planned.
-        if (isRejection(error) ? !isRejection(job.error) : !unfinished(job)) refresh(true);
+        // A refusal is conclusive even if a subsequent request would only see an outage.
+        if (isRejection(error)) {
+          if (job.error?.status !== error.status || job.error?.code !== error.code || publication) failed(job, error);
+        } else if (!unfinished(job)) refresh(true);
         return;
       }
-      if (job.error && !job.error.local) {
-        // The library answers again. A pack that failed there would run Factorio once more, so that one still waits.
-        if (status.phase !== "failed") refresh(true);
-        return;
-      }
-      if (sameAnswer(status, job.result)) return;
-      if (job.spec) {
-        // Somebody else selected something for this controller. Taking that back at once would never end between two
-        // controllers with the same selection, so it waits like any other attempt.
-        try { verify(status, job, job.result); } catch (error) {
-          failures.failed("synchronization", error);
-          return announce(reject(error));
+      const recovering = job.error && !job.error.local;
+      if (!recovering && sameAnswer(status, job.result)) return;
+      // An outage can leave a publication but no job result. Check its assignment before deciding whether to retry.
+      // Taking a competitor's selection back immediately would start a fight between the two controllers.
+      const expected = publication ? {generation: publication.fingerprint, revision: publication.revision} : job.result;
+      if (job.spec && (!recovering || expected || status.generation)) {
+        try { verify(status, job, expected); } catch (error) {
+          return failed(job, error);
         }
       }
+      // A pack that failed there would run Factorio once more, so that one still waits.
+      if (recovering && status.phase === "failed") return;
       refresh(true);
     },
     // Without a connection, the library's client says after each attempt that everything can have changed.

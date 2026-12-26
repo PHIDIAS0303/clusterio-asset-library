@@ -684,6 +684,35 @@ test("a token that is refused after an outage withdraws the artwork at once", {t
   await f.available();
 });
 
+for (const failed of [true, false]) {
+  test("reconnecting to another controller's " + (failed ? "failed" : "working") + " selection withdraws the old artwork", async t => {
+    let broken = false;
+    const f = await packFixture(t, {items, ...still, hold() { if (broken) throw new Error("Factorio stopped."); }});
+    await f.available();
+    f.packs.get(2).settings.startup.set("option", {value: 123});
+    const {spec} = await specOf(f, 2);
+    await f.http.close();
+    await until(t, () => assert.equal(f.provider.status(1).state, "waiting"));
+    broken = failed;
+    const other = await f.service.select(name, spec, {packId: 9});
+    assert.equal(other.phase === "failed", failed);
+    await f.restart();
+    await until(t, () => assert.equal(f.provider.catalog(1), undefined));
+    await wait(300);
+    assert.equal(f.service.pointer(name).generation, other.generation);
+  });
+}
+
+test("a refusal on the status request counts even when the pointer is unreachable", async t => {
+  const f = await packFixture(t, {items, ...still});
+  await f.available();
+  await f.http.close();
+  await until(t, () => assert.equal(f.provider.status(1).state, "waiting"));
+  t.mock.method(globalThis, "fetch", async url => Response.json({error: "No"}, {status: url.endsWith("/status") ? 401 : 503}));
+  await f.restart();
+  await until(t, () => assert.equal(f.provider.catalog(1), undefined));
+});
+
 test("a change costs one look and one attempt, also when that look fails", {timeout: 60_000}, async t => {
   const f = await packFixture(t, {items, ...still});
   await f.available();
