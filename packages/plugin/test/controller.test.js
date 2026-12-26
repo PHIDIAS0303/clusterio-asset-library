@@ -271,6 +271,9 @@ test("unavailable repair input leaves other icons and the partial selection avai
   assert.equal(await snapshot.getIcon(item), undefined);
   const copper = await snapshot.getIcon({...item, name: "copper-plate"});
   assert.equal((await copper.toRGBA())[0], 33);
+  // The file is still missing here, and changes in the library count all the same.
+  await f.service.declare("chat", null);
+  await t.waitFor(() => assert.equal(f.provider.status(1).coverage, "resolved"), {timeout: 5000});
 });
 
 test("a repair under the same revision replaces the publication once so consumers read the restored icons", async t => {

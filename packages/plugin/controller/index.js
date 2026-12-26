@@ -1,5 +1,5 @@
 import {isDeepStrictEqual} from "node:util";
-import {AssetLibrary, errorCodes} from "@solarcloud7/clusterio-asset-library";
+import {AssetLibrary} from "@solarcloud7/clusterio-asset-library";
 import {controllerOf} from "@solarcloud7/factorio-asset-service/packs";
 import {ArtworkChangedEvent, LibraryCommand, isDigest} from "../index.js";
 import {attachStatus} from "./status.js";
@@ -61,7 +61,7 @@ export default async function setupController({controller, plugin, logger: outpu
   let coverage = "";
   // Sources absent from the current publication.
   let absent = [];
-  let current, publication, session, followed, endpoint, timer, saving, stopped = false;
+  let current, publication, session, endpoint, timer, saving, stopped = false;
   const pack = () => controller.modPacks.get(principal());
   let local;
   // The service would take such a name for an export of another controller.
@@ -349,75 +349,70 @@ export default async function setupController({controller, plugin, logger: outpu
     job.error = error;
   }
 
-  // Artwork that is finished has no attempt planned, so make one and see what is wrong. It tells an outage from a
-  // refusal and keeps or withdraws the artwork accordingly.
-  function doubt() {
-    if (!stopped && !unfinished(current)) refresh(true);
-  }
+  // These end without this controller, such as with a restart of the library. Whatever else went wrong waits for the
+  // next attempt.
+  const passes = error => isOutage(error) || [401, 403].includes(error?.status);
 
-  // The library says something else than at the end of the last synchronization. This can be older than that end, so
-  // read it again before anything happens.
-  async function compare() {
-    const job = current, {client, name} = job;
-    if (stopped || !client) return;
-    if (job.busy) return void (job.unsure = true);
-    // After a failure the next attempt is planned already.
-    if (job.error && !job.error.local) return;
-    let status;
-    try { status = await client.forPack(name).status(); } catch {
-      if (job === current) doubt();
-      return;
-    }
-    if (job !== current || job.busy || stopped) return;
-    if (sameAnswer(status, job.result)) return;
-    if (job.spec) {
-      // Somebody else selected something for this controller. Taking that back at once would never end between two
-      // controllers with the same selection, so it waits like any other attempt.
-      try { verify(status, job, job.result); } catch (error) {
-        failures.failed("synchronization", error);
-        return announce(reject(error));
+  // Look whether the library says something else about the selection than at the end of the last synchronization.
+  const watching = () => !stopped && !!current.client && (!current.error || current.error.local || passes(current.error));
+  const {changed: compare} = reader({
+    watched: watching,
+    async read() {
+      const job = current;
+      if (!watching() || job.busy) return {};
+      try {
+        return {job, status: await job.client.forPack(job.name).status()};
+      } catch (error) {
+        // A queued change supersedes the status, but cannot undo a refusal. Act before the reader moves on.
+        if (!isRejection(error)) return {job, error};
+        if (!stopped && job === current && !job.busy
+          && (publication || job.error?.status !== error.status || job.error?.code !== error.code)) failed(job, error);
+        return {};
       }
-    }
-    // Its end is announced as well.
-    if (status.phase !== "resolving") refresh(true);
-  }
+    },
+    use({job, status, error}) {
+      if (stopped || job !== current || job.busy) return;
+      if (error) {
+        if (!unfinished(job)) refresh(true);
+        return;
+      }
+      const recovering = job.error && !job.error.local;
+      if (!recovering && sameAnswer(status, job.result)) return;
+      // An outage can leave a publication but no job result. Check its assignment before deciding whether to retry.
+      // Taking a competitor's selection back immediately would start a fight between the two controllers.
+      const expected = publication ? {generation: publication.fingerprint, revision: publication.revision} : job.result;
+      if (job.spec && (!recovering || expected || status.generation)) {
+        try { verify(status, job, expected); } catch (error) {
+          return failed(job, error);
+        }
+      }
+      // A pack that failed there would run Factorio once more, so that one still waits.
+      if (recovering && status.phase === "failed") return;
+      refresh(true);
+    },
+    // Without a connection, the library's client says after each attempt that everything can have changed.
+    failed: () => false,
+    broke: error => failures.failed("synchronization", error),
+  });
 
   // Everything the library announces. A new connection starts with every part, so nothing is missed in between.
   function heard({parts, selections}) {
     if (parts.includes("dashboard")) statusChanged();
     if (parts.includes("sources")) filesChanged();
-    if (!parts.includes("selections") || selections) return;
-    // Without names, other Factorio versions can be used now. One of them can be what the pack waits for, or replace
-    // the one it was prepared with. The subscription of the selection says neither.
-    if (!current.busy && current.result?.missing?.some(({kind}) => kind === "installation")) refresh(true);
-    else void compare();
+    if (!parts.includes("selections") || selections && !selections.includes(current.name)) return;
+    if (current.busy) current.unsure = true;
+    // Without names, other Factorio versions can be used now. The status doesn't say that the pack could be prepared
+    // with one of them.
+    else if (!selections && current.result?.missing?.some(({kind}) => kind === "installation")) refresh(true);
+    else compare();
   }
 
-  // Closing the session also ends everything that listens to it.
+  // Closing the session also ends its announcements.
   function open(url, token) {
     const client = AssetLibrary.connectService({url, token, pollMs,
-      onError(error) {
-        // Icons that a list leaves out, or a mistake in this plugin. Everything else is a check of the selection that
-        // failed, such as after a lost connection, and says nothing about the artwork.
-        if (error?.code === "INCOMPLETE_INVENTORY" || !errorCodes.includes(error?.code)) {
-          failures.tell("inventory", "Asset Library: " + describeError(error));
-        } else doubt();
-      },
-      onRestored() {
-        if (!stopped && current.error && !current.error.local) refresh(true);
-      }});
+      onError: error => failures.tell("inventory", "Asset Library: " + describeError(error))});
     client.onChange(heard);
-    followed = undefined;
     return client;
-  }
-
-  function follow(name) {
-    if (followed?.name === name) return;
-    followed?.leave();
-    followed = {name, leave: session.forPack(name).onChange(status => {
-      // The controller's own attempts are announced too. `resolving` is only their start.
-      if (status.phase !== "resolving" && !sameAnswer(status, current.result)) void compare();
-    })};
   }
 
   function connect(job, url, token) {
@@ -468,7 +463,6 @@ export default async function setupController({controller, plugin, logger: outpu
     announce(withdrawn);
     if (!job.client) return;
     job.busy = true;
-    follow(name);
     void synchronize(job).then(() => {
       if (job === current && !stopped) failures.worked("synchronization");
     }, error => {
@@ -477,7 +471,7 @@ export default async function setupController({controller, plugin, logger: outpu
       job.busy = false;
       if (job !== current || stopped) return;
       if (unfinished(job)) schedule();
-      if (job.unsure) void compare();
+      if (job.unsure) compare();
       changed();
     });
   }

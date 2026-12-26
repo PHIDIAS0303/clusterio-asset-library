@@ -155,10 +155,11 @@ export function Items({client, turn, colors, onFirst}) {
     if (error?.state === "changed") reload();
   }, [error, reload]);
   useEffect(() => {
-    if (!snapshot || snapshot === known.current) return;
+    // The library can also hand out the same pack again, such as after its restart.
+    if (!snapshot || pack.revision === known.current) return;
     // Say so when the pack was replaced while somebody was looking at it.
     if (known.current) setChanged(true);
-    known.current = snapshot;
+    known.current = pack.revision;
     close();
     if (category && !categories.some(({name}) => name === category)) setCategory("");
   }, [snapshot]);

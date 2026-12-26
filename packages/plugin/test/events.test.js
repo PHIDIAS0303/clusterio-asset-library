@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {hash} from "node:crypto";
 import {once} from "node:events";
-import {writeFile} from "node:fs/promises";
+import {rename, writeFile} from "node:fs/promises";
 import {createServer, request as forward} from "node:http";
 import {join} from "node:path";
 import {setImmediate as turn} from "node:timers/promises";
@@ -14,7 +14,7 @@ import {failureLog} from "../controller/failures.js";
 import {describePack} from "../controller/pack.js";
 import {AccountCheckRequest, ArtworkChangedEvent, ArtworkRequest, ClientDownloadRequest, ExportRequest, LibraryCommand, LibraryStatusEvent} from "../index.js";
 import {subscriber} from "../web/changes.js";
-import {artworkFixture, factorioSite, packFixture, recorder, still} from "./artwork-fixture.mjs";
+import {artworkFixture, factorioSite, icon, packFixture, recorder, still} from "./artwork-fixture.mjs";
 import {cluster} from "./cluster.mjs";
 import {pack, status} from "./status-replies.mjs";
 import {statusFixtures} from "./status-fixtures.mjs";
@@ -186,13 +186,19 @@ test("the library is asked once for all pages after a change, and never by a tim
 
 test("a read that failed is tried again until it works, and not after that", async t => {
   t.mock.timers.enable({apis: ["setTimeout", "Date"], now: 1_000_000});
-  const s = scripted(t, {reply: () => Promise.reject(Object.assign(new Error("private"), {status: 500}))}), page = watch(s.open());
+  const s = scripted(t), page = watch(s.open());
   await settle();
-  assert.equal(await pass(t, s, 20_000), 4);
-  assert.equal(page.value("library").ok, false);
-  s.reply = answer;
-  assert.equal(await pass(t, s, 60_000), 1);
-  assert.deepEqual([page.value("library"), page.value("clients")], [{ok: true}, answer.clients]);
+  // One that answers with a failure, and one that doesn't answer at all.
+  for (const [reason, code] of [[{status: 500}, "unavailable"], [{code: "UNREACHABLE"}, "unreachable"]]) {
+    s.reply = () => Promise.reject(Object.assign(new Error("private"), reason));
+    s.changed();
+    await settle();
+    assert.equal(page.value("library").code, code);
+    assert.equal(await pass(t, s, 20_000), 4, code);
+    s.reply = answer;
+    assert.equal(await pass(t, s, 60_000), 1);
+    assert.deepEqual([page.value("library"), page.value("clients")], [{ok: true}, answer.clients]);
+  }
 });
 
 test("an account test without an answer is repeated after a while, and a refused account isn't", async t => {
@@ -501,12 +507,13 @@ test("a tab that lost the permission no longer counts, and a stopped controller 
 const plate = {kind: "icon", category: "item", name: "iron-plate"};
 const name = "clusterio.default";
 
-// What the controller asks the library for, without the open connection for its announcements.
-function requests(t) {
+// What the controller asks the library for, without the open connection for its announcements. `change` can replace an
+// answer.
+function requests(t, change = (url, reply) => reply) {
   const asked = [], {fetch} = globalThis;
-  t.mock.method(globalThis, "fetch", (url, options) => {
+  t.mock.method(globalThis, "fetch", async (url, options) => {
     asked.push(options.method + " " + new URL(url).pathname.split("/").at(-1));
-    return fetch(url, options);
+    return change(url, await fetch(url, options));
   });
   return asked;
 }
@@ -582,6 +589,14 @@ test("a pack that always fails runs Factorio once for each attempt, and then eve
   assert.ok(mock.callCount());
   assert.equal(runs, 2);
   mock.restore();
+  // Nor is an outage, even if somebody tried during it.
+  await f.http.close();
+  await f.control.send(new LibraryCommand("rebuild", 1));
+  await until(t, () => assert.equal(f.provider.status(1).state, "waiting"));
+  await f.restart();
+  await until(t, () => assert.equal(page.value("library").ok, true));
+  await wait(500);
+  assert.equal(runs, 2);
   // With a wait between the attempts, nothing comes on top of them.
   runs = 0;
   const started = Date.now(), other = await packFixture(t, {items, hold, ...still, timers: {...still.timers, retryMs: 400}});
@@ -645,6 +660,161 @@ test("a token that is refused withdraws the artwork, and it returns by itself", 
   assert.equal(f.provider.status(1).state, "incomplete");
 });
 
+test("a token that is refused after an outage withdraws the artwork at once", {timeout: 60_000}, async t => {
+  const f = await packFixture(t, {items, ...still});
+  await f.available();
+  await f.http.close();
+  await until(t, () => assert.equal(f.provider.status(1).state, "waiting"));
+  assert.ok(f.provider.catalog(1), "An outage keeps it");
+  // The library comes back with other tokens.
+  const {mock} = t.mock.method(globalThis, "fetch", async () => Response.json({error: "No"}, {status: 401}));
+  await f.restart();
+  await until(t, () => assert.deepEqual([f.provider.catalog(1), f.provider.status(1).detail],
+    [undefined, "The Asset Library doesn't accept the controller's token."]));
+  // It is asked again only when it announces something.
+  await wait(300);
+  const {length} = mock.calls;
+  await wait(500);
+  assert.equal(mock.calls.length, length);
+  await f.service.declare("atlas", {required: [plate]});
+  await wait(300);
+  assert.equal(mock.calls.length, length + 1, "One read is enough to see that it still refuses");
+  mock.restore();
+  await f.service.declare("atlas", null);
+  await f.available();
+});
+
+for (const failed of [true, false]) {
+  test("reconnecting to another controller's " + (failed ? "failed" : "working") + " selection withdraws the old artwork", async t => {
+    let broken = false;
+    const f = await packFixture(t, {items, ...still, hold() { if (broken) throw new Error("Factorio stopped."); }});
+    await f.available();
+    f.packs.get(2).settings.startup.set("option", {value: 123});
+    const {spec} = await specOf(f, 2);
+    await f.http.close();
+    await until(t, () => assert.equal(f.provider.status(1).state, "waiting"));
+    broken = failed;
+    const other = await f.service.select(name, spec, {packId: 9});
+    assert.equal(other.phase === "failed", failed);
+    await f.restart();
+    await until(t, () => assert.equal(f.provider.catalog(1), undefined));
+    await wait(300);
+    assert.equal(f.service.pointer(name).generation, other.generation);
+  });
+}
+
+test("another change during a refused read cannot hide the refusal", async t => {
+  const f = await packFixture(t, {items, ...still});
+  await f.available();
+  await wait(300);
+  const first = Promise.withResolvers(), release = Promise.withResolvers();
+  t.after(() => release.resolve());
+  let refused = false;
+  t.mock.method(globalThis, "fetch", async url => {
+    if (url.endsWith("/status") && !refused) {
+      refused = true;
+      first.resolve();
+      await release.promise;
+      return Response.json({error: "No"}, {status: 401});
+    }
+    return Response.json({error: "Not now"}, {status: 503});
+  });
+  await f.service.declare("atlas", {required: [plate]});
+  await first.promise;
+  await f.service.declare("atlas", null);
+  await wait(250);
+  release.resolve();
+  await until(t, () => assert.equal(f.provider.catalog(1), undefined));
+});
+
+test("a refusal on the status request counts even when the pointer is unreachable", async t => {
+  const f = await packFixture(t, {items, ...still});
+  await f.available();
+  await f.http.close();
+  await until(t, () => assert.equal(f.provider.status(1).state, "waiting"));
+  t.mock.method(globalThis, "fetch", async url => Response.json({error: "No"}, {status: url.endsWith("/status") ? 401 : 503}));
+  await f.restart();
+  await until(t, () => assert.equal(f.provider.catalog(1), undefined));
+});
+
+test("a change costs one look and one attempt, also when that look fails", {timeout: 60_000}, async t => {
+  const f = await packFixture(t, {items, ...still});
+  await f.available();
+  await wait(300);
+  let broken = false;
+  const asked = requests(t, (url, reply) => broken && url.endsWith("/status") ? Response.json({error: "Not now"}, {status: 503}) : reply);
+  const attempt = ["GET " + name, "POST retry"];
+  await f.service.declare("atlas", {required: [plate]});
+  await until(t, () => assert.equal(f.provider.status(1).state, "ready"));
+  await wait(300);
+  assert.deepEqual(asked.splice(0), ["GET status", ...attempt]);
+  // The attempt then finds out what the look couldn't.
+  broken = true;
+  await f.service.declare("atlas", {required: [{...plate, name: "nothing"}]});
+  await until(t, () => assert.equal(f.provider.status(1).state, "incomplete"));
+  await wait(300);
+  assert.deepEqual(asked, ["GET status", ...attempt]);
+});
+
+test("an answer that is older than another synchronization doesn't disturb it", {timeout: 60_000}, async t => {
+  const f = await packFixture(t, {items, ...still}), {spec} = await specOf(f, 1), {fetch} = globalThis;
+  const [looked, look, selected, select] = Array.from({length: 4}, () => Promise.withResolvers());
+  t.after(() => { look.resolve(); select.resolve(); });
+  await f.available();
+  await wait(300);
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    if (options.method === "POST") {
+      selected.resolve();
+      await select.promise;
+    }
+    const reply = await fetch(url, options);
+    if (url.endsWith("/status")) {
+      looked.resolve();
+      await look.promise;
+    }
+    return reply;
+  });
+  // The answer names the selection of somebody else, but this controller has another default pack by then.
+  await f.service.select(name, {...spec, settings: undefined}, {packId: 9});
+  await looked.promise;
+  await f.choose(2);
+  await selected.promise;
+  look.resolve();
+  await wait(300);
+  assert.equal(f.provider.status(2).state, "checking");
+  select.resolve();
+  await f.available(2);
+});
+
+test("a library that is too old is not asked again and again", {timeout: 60_000}, async t => {
+  const f = await packFixture(t, {items, ...still});
+  await f.available();
+  await wait(300);
+  const asked = requests(t, async (url, reply) => {
+    if (!url.endsWith("/" + name)) return reply;
+    const {iconLimits, ...old} = await reply.json();
+    return Response.json(old);
+  });
+  await f.control.send(new LibraryCommand("rebuild", 1));
+  await until(t, () => assert.equal(f.provider.status(1).state, "incompatible"));
+  asked.length = 0;
+  await f.service.declare("atlas", {required: [plate]});
+  await wait(500);
+  assert.deepEqual(asked, []);
+});
+
+test("a picture that disappears from the library's disk is noticed, and so is its return", {timeout: 60_000}, async t => {
+  const f = await packFixture(t, {items, ...still, library: {watchMs: 50}}), state = expected => until(t, () => assert.equal(f.provider.status(1).state, expected));
+  await f.available();
+  await f.service.declare("atlas", {required: [plate]});
+  await state("ready");
+  const sha256 = hash("sha256", icon(1)), file = join(f.directory, "objects", sha256.slice(0, 2), sha256);
+  await rename(file, file + ".gone");
+  await state("incomplete");
+  await rename(file + ".gone", file);
+  await state("ready");
+});
+
 test("a change during a synchronization is looked at afterwards", {timeout: 60_000}, async t => {
   const f = await packFixture(t, {items, ...still}), {fetch} = globalThis;
   await f.available();
@@ -665,6 +835,9 @@ test("a change during a synchronization is looked at afterwards", {timeout: 60_0
 });
 
 test("another controller with the same selection takes turns with this one and doesn't fight it", {timeout: 60_000}, async t => {
+  let turns = 0, busy;
+  // This has to end before the library does.
+  t.after(() => clearInterval(busy));
   const f = await packFixture(t, {items, ...still, timers: {...still.timers, retryMs: 1_500}}), {spec} = await specOf(f, 1);
   await f.available();
   const other = await f.service.select(name, {...spec, settings: undefined}, {packId: 9});
@@ -673,9 +846,7 @@ test("another controller with the same selection takes turns with this one and d
   await wait(500);
   assert.equal(f.service.pointer(name).generation, other.generation, "It isn't taken back at once");
   // More changes of the other one don't put that off.
-  let turns = 0;
-  const busy = setInterval(() => void f.service.declare("atlas", turns++ % 2 ? null : {required: [plate]}), 200);
-  t.after(() => clearInterval(busy));
+  busy = setInterval(() => void f.service.declare("atlas", turns++ % 2 ? null : {required: [plate]}), 200);
   await f.available();
   clearInterval(busy);
   await wait(300);
