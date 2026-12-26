@@ -354,19 +354,26 @@ export default async function setupController({controller, plugin, logger: outpu
   const passes = error => isOutage(error) || [401, 403].includes(error?.status);
 
   // Look whether the library says something else about the selection than at the end of the last synchronization.
+  const watching = () => !stopped && !!current.client && (!current.error || current.error.local || passes(current.error));
   const {changed: compare} = reader({
-    watched: () => !!current.client && (!current.error || current.error.local || passes(current.error)),
+    watched: watching,
     async read() {
       const job = current;
-      try { return {job, status: await job.client.forPack(job.name).status()}; } catch (error) { return {job, error}; }
+      if (!watching() || job.busy) return {};
+      try {
+        return {job, status: await job.client.forPack(job.name).status()};
+      } catch (error) {
+        // A queued change supersedes the status, but cannot undo a refusal. Act before the reader moves on.
+        if (!isRejection(error)) return {job, error};
+        if (!stopped && job === current && !job.busy
+          && (publication || job.error?.status !== error.status || job.error?.code !== error.code)) failed(job, error);
+        return {};
+      }
     },
     use({job, status, error}) {
-      if (job !== current || job.busy) return;
+      if (stopped || job !== current || job.busy) return;
       if (error) {
-        // A refusal is conclusive even if a subsequent request would only see an outage.
-        if (isRejection(error)) {
-          if (job.error?.status !== error.status || job.error?.code !== error.code || publication) failed(job, error);
-        } else if (!unfinished(job)) refresh(true);
+        if (!unfinished(job)) refresh(true);
         return;
       }
       const recovering = job.error && !job.error.local;

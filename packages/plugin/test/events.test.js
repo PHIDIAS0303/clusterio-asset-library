@@ -703,6 +703,30 @@ for (const failed of [true, false]) {
   });
 }
 
+test("another change during a refused read cannot hide the refusal", async t => {
+  const f = await packFixture(t, {items, ...still});
+  await f.available();
+  await wait(300);
+  const first = Promise.withResolvers(), release = Promise.withResolvers();
+  t.after(() => release.resolve());
+  let refused = false;
+  t.mock.method(globalThis, "fetch", async url => {
+    if (url.endsWith("/status") && !refused) {
+      refused = true;
+      first.resolve();
+      await release.promise;
+      return Response.json({error: "No"}, {status: 401});
+    }
+    return Response.json({error: "Not now"}, {status: 503});
+  });
+  await f.service.declare("atlas", {required: [plate]});
+  await first.promise;
+  await f.service.declare("atlas", null);
+  await wait(250);
+  release.resolve();
+  await until(t, () => assert.equal(f.provider.catalog(1), undefined));
+});
+
 test("a refusal on the status request counts even when the pointer is unreachable", async t => {
   const f = await packFixture(t, {items, ...still});
   await f.available();
