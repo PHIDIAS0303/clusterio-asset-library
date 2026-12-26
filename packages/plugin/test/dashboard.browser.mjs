@@ -559,6 +559,26 @@ test("find the pack's items by name and picture", {timeout: 60_000}, async t => 
     assert.equal(await items.getByText("Some pictures couldn't be loaded").count(), 0);
   });
 
+  await step("the same pack from a library that was restarted is loaded again without a word", async () => {
+    await search.fill("iron plate");
+    await tile("iron-plate Item").locator("img").waitFor();
+    await tile("iron-plate Item").click();
+    await dialog.getByRole("img").first().waitFor();
+    const {snapshot, pack} = replies.findLast(reply => reply.snapshot), {length} = replies;
+    // The plugin's own library gets another address at each start. For the controller, this is one as well.
+    f.fields["asset_library.service_url"] += "/";
+    await f.hooks.controllerConfigFieldChanged.invoke("asset_library.service_url");
+    await f.available();
+    const again = () => replies.slice(length).find(reply => reply.snapshot);
+    await t.waitFor(() => assert.ok(again()), {timeout: 5_000});
+    assert.notEqual(again().snapshot, snapshot);
+    assert.equal(again().pack.revision, pack.revision);
+    await dialog.getByRole("img").first().waitFor();
+    await close();
+    await tile("iron-plate Item").locator("img").waitFor();
+    assert.equal(await items.getByText("The pack changed").count(), 0);
+  });
+
   await step("a pack that changed is loaded again instead of showing old pictures", async () => {
     const old = f.provider.catalog(1).revision;
     // Somebody can click before the page has heard about the change.
