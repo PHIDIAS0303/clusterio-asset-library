@@ -66,7 +66,7 @@ export async function runClient(work, options, definitions, scene, control) {
     if (hash("sha1", await readFile(dest)) !== sha1) throw new Error("Changed archive " + name);
   }
   const info = {name: diagnostic, title: "Graphics reference probe", version: "1.0.0",
-    author: "Clusterio Graphics", factorio_version: game.split(".").slice(0, 2).join("."),
+    author: "Clusterio Asset Library", factorio_version: game.split(".").slice(0, 2).join("."),
     dependencies: mods.map(m => m.name)};
   await writeFile(join(probe, "info.json"), JSON.stringify(info));
   const requested = new Set([...mods, info].map(m => m.name));

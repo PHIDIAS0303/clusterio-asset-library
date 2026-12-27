@@ -5,7 +5,7 @@ import {appendFile, readFile} from "node:fs/promises";
 import {setTimeout as delay} from "node:timers/promises";
 import {published, registry, releaseDir, releaseTag, verifyRelease} from "./release.mjs";
 
-const repo = "solarcloud7/clusterio-graphics";
+const repo = "solarcloud7/clusterio-asset-library";
 const env = process.env;
 const git = (...args) => execFileSync("git", args, {encoding: "utf8"}).trim();
 

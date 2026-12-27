@@ -63,7 +63,7 @@ test("only the single public library with exact files and dependencies qualifies
 });
 
 const context = {
-  GITHUB_REPOSITORY: "solarcloud7/clusterio-graphics", GITHUB_EVENT_NAME: "push", GITHUB_REF_TYPE: "tag",
+  GITHUB_REPOSITORY: "solarcloud7/clusterio-asset-library", GITHUB_EVENT_NAME: "push", GITHUB_REF_TYPE: "tag",
   GITHUB_REF: "refs/tags/" + tag, GITHUB_SHA: "a".repeat(40), GITHUB_REF_NAME: tag,
 };
 const event = {created: true, deleted: false, forced: false, ref: context.GITHUB_REF};
@@ -84,6 +84,9 @@ test("release workflow grants OIDC only after shared tag CI and consumes its art
   const [ci, workflow] = await Promise.all(["ci", "publish"].map(name =>
     readFile(new URL("../.github/workflows/" + name + ".yml", import.meta.url), "utf8")));
   assert.match(workflow, /^on:\s+push:\s+tags:.*\n\s*permissions:/m);
+  const pkg = JSON.parse(await readFile(new URL("../packages/asset-library/package.json", import.meta.url)));
+  assert.equal(pkg.repository.url, `git+https://github.com/${context.GITHUB_REPOSITORY}.git`);
+  assert.ok(workflow.includes(`github.repository == '${context.GITHUB_REPOSITORY}'`));
   assert.doesNotMatch(ci, /id-token|contents: write|npm publish/);
   assert.match(ci, /git merge-base --is-ancestor/);
   assert.match(ci, /pnpm run test:package/);
