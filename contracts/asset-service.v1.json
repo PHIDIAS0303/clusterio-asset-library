@@ -247,7 +247,7 @@
         "kind": {"enum": ["original", "icon", "sprite"]}
       },
       "if": {"properties": {"kind": {"const": "original"}}},
-      "then": {"required": ["path"], "properties": {"path": {"$ref": "#/definitions/texturePath"}, "capped": false}},
+      "then": {"required": ["path"], "properties": {"path": {"$ref": "#/definitions/texturePath"}, "capped": false, "native": false}},
       "else": {"$ref": "#/definitions/selector"}
     },
     "selector": {
@@ -257,10 +257,12 @@
         "type": {"$ref": "#/definitions/name"},
         "name": {"$ref": "#/definitions/name"},
         "capped": {"type": "boolean"},
+        "native": {"const": true},
         "state": {"$ref": "#/definitions/state"}
       },
       "allOf": [
         {"if": {"required": ["capped"]}, "then": {"properties": {"kind": {"const": "icon"}}}},
+        {"if": {"required": ["native"]}, "then": {"properties": {"kind": {"const": "icon"}, "capped": {"const": false}}}},
         {"if": {"required": ["state"]}, "then": {"properties": {"kind": {"const": "sprite"}}}},
         {"if": {"required": ["state"], "properties": {"state": {"type": "object", "required": ["columns1"]}}},
           "then": {"required": ["type"], "properties": {
@@ -367,6 +369,8 @@
           "revision": {"$ref": "#/definitions/digest"},
           "kind": {"enum": ["original", "icon", "sprite"]},
           "capped": {"type": "boolean"},
+          "nativeSize": {"type": "integer", "minimum": 1},
+          "native": {"const": true},
           "image": {"$ref": "#/definitions/image"},
           "digest": {"$ref": "#/definitions/digest"},
           "state": {"$ref": "#/definitions/state"},

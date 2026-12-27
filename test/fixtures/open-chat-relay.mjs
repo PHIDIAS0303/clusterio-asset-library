@@ -59,7 +59,19 @@ export async function fixtureSources(directory, seed = 40, {large = false} = {})
     const lab = add("lab", 256, 140);
     prototypes.item["large-plate"] = add("large-plate", 256, 150);
     prototypes.technology.automation = lab;
-    prototypes.technology.badged = {icons: [lab, {...quality, scale: 0.5, shift: [8, -8]}]};
+    // Shared with the menu's item group. Use explicit scales so both types request identical transforms.
+    prototypes.technology.badged = {icons: [{...lab, scale: 0.5}, {...quality, scale: 0.5, shift: [8, -8]}]};
+    // The small versions are deliberately different from the large cells.
+    const badge = tile(128, 100, 224);
+    // Transparent padding still has RGB values. Only the visible 96 × 108 area can extend a canvas.
+    for (let y = 0; y < 128; y++) for (let x = 0; x < 128; x++) {
+      if (x >= 96 || y >= 108) badge.data[(y * badge.width + x) * 4 + 3] = 0;
+    }
+    zip.addBuffer(PNG.sync.write(badge), "sample_1.0.0/badge-mips.png");
+    prototypes.technology.strip = {icons: [
+      {...add("lab-mips", 256, 140, 480), icon_size: 256},
+      {icon: ref("badge-mips"), icon_size: 128, scale: 0.5, shift: [50, 50], floating: true},
+    ]};
     prototypes.planet.vulcanus = {...plate, starmap_icon: add("starmap", 512, 160).icon};
     for (const size of [64, 256]) {
       zip.addBuffer(deepTile(size), "sample_1.0.0/deep-" + size + ".png");

@@ -57,11 +57,13 @@ export type SpriteState = {direction: Dir16; columns1: Columns1; variation?: nev
 type Selector = {category: string; type?: never} | {type: string; category?: never};
 export type SpriteQuery = Selector & {name: string; state?: SpriteState};
 export type AssetQuery = {kind: "original"; path: string}
-  | (Selector & {kind: "icon"; name: string; digest?: boolean; layersOnly?: boolean; capped?: boolean})
+  | (Selector & IconSize & {kind: "icon"; name: string; digest?: boolean; layersOnly?: boolean})
   | (SpriteQuery & {kind: "sprite"});
+/** Native artwork includes floating layers outside the ordinary icon square. */
+type IconSize = {capped?: boolean; native?: never} | {native: true; capped?: false};
 export type Requirement = {kind: "original"; path: string}
   /** Declare `capped` when the application reads icons through a capped snapshot or the controller. */
-  | (Selector & {kind: "icon"; name?: string; capped?: boolean})
+  | (Selector & IconSize & {kind: "icon"; name?: string})
   | (Selector & {kind: "sprite"; name?: string; state?: SpriteState});
 
 export interface AssetRequirements {
@@ -101,6 +103,9 @@ export interface AssetResult {
   name?: string;
   type?: string;
   size?: number;
+  /** Side of the icon's first cell before output limits. */
+  nativeSize?: number;
+  native?: true;
   state?: SpriteState;
   /** Resolved source picture. The requested heading remains in state.direction. */
   bodyDirection?: Dir16;
@@ -192,6 +197,8 @@ export interface ServiceSnapshot extends ServiceReader {
   readonly revision: string;
   readonly packId?: number;
   readonly definitionIdentity: DefinitionIdentity;
+  /** One native icon and its pixelDigestV1, even on a capped snapshot. */
+  getNativeIcon?(query: IconQuery): Promise<(ServiceImage & {readonly digest: string}) | undefined>;
   /** Every kind of belt with its original sheet. Pass a row to `beltParts` from the `belts` entry point. */
   getBelts(): Promise<{rows: readonly Belt[]; gaps: readonly TableGap[]}>;
   /** Every kind of pipe with a named picture for each combination of sides. `pipePicture` names it. */

@@ -59,16 +59,33 @@ export function composite(output, data, side, left, top, tint) {
   }
 }
 
-export function artwork(prototype, prefix = "") {
+export const maxIconSide = 2048;
+
+export function artwork(prototype, prefix = "", type = prototype.type) {
   const layers = prototype[prefix + "icons"];
   const icon = prototype[prefix + "icon"];
   if (!layers && !icon) return undefined;
-  return {layers: layers ? Object.values(layers) : [{icon}], size: prototype[prefix + "icon_size"]};
+  return {layers: layers ? Object.values(layers) : [{icon}], size: prototype[prefix + "icon_size"],
+    ...(layers && type === "technology" && {type})};
+}
+
+// A custom mip strip has no padding. Check the entire sequence, even after
+// finding the requested cell, so an arbitrary wide PNG is never treated as one.
+function mipLeft(source, native, target) {
+  if (target >= native || native !== source.side || !(source.width > native)) return;
+  let end = native, left;
+  for (let side = native / 2; Number.isInteger(side) && end < source.width; side /= 2) {
+    if (side === target) left = end;
+    end += side;
+  }
+  if (end === source.width) return left;
 }
 
 // Both the offline exporter and the service interpret the same icon geometry.
 // Source descriptors are enough to plan the work, without decoding any pixels.
 export function layoutIcon(spec, cap, sources) {
+  // IconData defaults to half the expected icon size, independent of the supplied bitmap.
+  const technology = spec.type === "technology";
   // The first layer sets both.
   /** @type {any} */
   let size, unit = 1;
@@ -81,7 +98,7 @@ export function layoutIcon(spec, cap, sources) {
     if (!Number.isInteger(native) || native < 1 || native > source.side) {
       throw new Error("Invalid source geometry for " + layer.icon);
     }
-    const scale = layer.scale ?? 32 / native;
+    const scale = layer.scale ?? (technology ? 128 : 32) / native;
     if (!Number.isFinite(scale) || scale <= 0) throw new Error("Invalid icon scale");
     if (size === undefined) {
       size = Math.min(native, cap);
@@ -93,10 +110,12 @@ export function layoutIcon(spec, cap, sources) {
     const offset = (size - side) / 2;
     const left = Math.round(offset + dx * unit), top = Math.round(offset + dy * unit);
     const tint = color(layer.tint);
-    if (!Number.isInteger(side) || side < 1 || side > 2048 || ![dx, dy, left, top, ...tint].every(Number.isFinite)) {
+    if (!Number.isInteger(side) || side < 1 || side > maxIconSide || ![dx, dy, left, top, ...tint].every(Number.isFinite)) {
       throw new Error("Invalid layer transform");
     }
-    layers.push({icon: layer.icon, sha256: source.sha256, native, side, left, top, tint});
+    const mip = technology && mipLeft(source, native, side);
+    layers.push({icon: layer.icon, sha256: source.sha256, native, side, left, top, tint,
+      ...(mip && {region: {left: mip, top: 0, width: side, height: side}})});
   }
   return {size, layers};
 }

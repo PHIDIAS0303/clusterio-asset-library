@@ -9,6 +9,13 @@ import {AssetLibrary, pixelDigestV1, serviceParts, type AssetContext, type Asset
 
 async function preview(pack: AssetPack) {
   const snapshot = await pack.snapshot();
+  const native = await snapshot.getNativeIcon?.({type: "technology", name: "automation"});
+  if (native) {
+    const digest: string = native.digest;
+    const image = await native.toPNG();
+    snapshot.assertCurrent();
+    console.log(digest, image.length);
+  }
   const result = await snapshot.getIcon({category: "space-location", name: "nauvis"});
   if (!result) return;
   const {width, height, source} = result;

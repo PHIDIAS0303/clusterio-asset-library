@@ -1,4 +1,4 @@
-import {artwork, iconLimit, layoutIcon, texturePath} from "@solarcloud7/clusterio-asset-library/offline";
+import {artwork, iconLimit, layoutIcon, maxIconSide, texturePath} from "@solarcloud7/clusterio-asset-library/offline";
 import {Refusal, accept} from "../refusal.js";
 import {check} from "../storage/store.js";
 import {groundTypes} from "../definitions/rail-ids.js";
@@ -30,6 +30,7 @@ export function validateBatch(queries) {
 export function validateQuery(query, family = false) {
   accept(query && ["icon", "sprite", "original"].includes(query.kind), "Invalid asset kind");
   accept(query.capped === undefined || query.kind === "icon" && typeof query.capped === "boolean", "Invalid icon size limit");
+  accept(query.native === undefined || query.kind === "icon" && query.native === true && !query.capped, "Invalid native icon request");
   if (query.kind === "original") {
     accept(typeof query.path === "string", "Invalid texture path");
     try { texturePath(query.path); } catch (error) { throw new Refusal(error.message); }
@@ -86,9 +87,9 @@ export function* members(pack, query) {
   }
 }
 
-function icons(pack, member, add, gap, cap = 2048) {
+function icons(pack, member, add, gap, cap = maxIconSide) {
   const {category, prototype} = member;
-  const normal = iconSpec(prototype);
+  const normal = artwork(prototype, "", member.type);
   let spec = category === "space-location" && iconSpec(prototype, true);
   if (spec && normal) {
     try { for (const layer of spec.layers) sourceFile(pack, layer.icon); }
@@ -100,31 +101,32 @@ function icons(pack, member, add, gap, cap = 2048) {
   let anchor;
   try { anchor = sourceFile(pack, first.icon).png; } catch {}
   const side = anchor ? Math.min(anchor.width, anchor.height) : first.icon_size ?? spec.size;
-  let size;
+  let size, nativeSize;
   for (const [index, layer] of spec.layers.entries()) {
     const role = "icon-" + index;
     try {
       const {width, height} = sourceFile(pack, layer.icon).png;
-      const source = {side: Math.min(width, height)};
+      const source = {width, side: Math.min(width, height)};
       // A missing first file must not hide verified overlays. Report when
       // their absolute placement cannot be inferred from the declaration.
       const placed = index > 0 && side;
       const layout = layoutIcon({...spec, layers: placed ? [first, layer] : [layer]}, cap,
         placed ? [{side}, source] : [source]);
-      const {left, top, native, side: target, tint} = layout.layers.at(-1);
+      const {left, top, native, region, side: target, tint} = layout.layers.at(-1);
       size ??= layout.size;
-      add(role, layer.icon, {region: {left: 0, top: 0, width: native, height: native}, side: target,
+      if (!index) nativeSize = native;
+      add(role, layer.icon, {region: region ?? {left: 0, top: 0, width: native, height: native}, side: target,
         left: side ? left : undefined, top: side ? top : undefined, tint});
     } catch (error) { gap(role, layer?.icon, error.message); }
   }
-  return size;
+  return {size, nativeSize};
 }
 
 export function planAsset(pack, query, match) {
-  const {kind, state, capped} = query;
+  const {kind, state, capped, native} = query;
   const gaps = [], layers = [];
   // Repeat the size limit, so a client can tell that this service applied it.
-  const plan = {kind, state, capped, gaps, layers};
+  const plan = {kind, state, capped, native, gaps, layers};
   let order = 0;
   function gap(role, path, reason, sha256) {
     gaps.push({role, order: order++, path, reason, sha256});
@@ -147,7 +149,7 @@ export function planAsset(pack, query, match) {
       plan.type = match.type;
       plan.name = match.name;
       const cap = capped ? iconLimit(match.type, match.category) : undefined;
-      if (kind === "icon") plan.size = icons(pack, match, add, gap, cap);
+      if (kind === "icon") Object.assign(plan, icons(pack, match, add, gap, native ? Infinity : cap));
       else plan.bodyDirection = spriteLayers(match.prototype, state ?? {}, add, gap, match.type);
     }
   } catch (error) { gap(kind, query.path, error.message); }
@@ -167,7 +169,7 @@ export function* expand(pack, query) {
   }
   check(found.length, "Empty family");
   for (const {type, name, prototype} of found) {
-    const member = {kind: query.kind, type, name, capped: query.capped};
+    const member = {kind: query.kind, type, name, capped: query.capped, native: query.native};
     let states = [query.state];
     try {
       if (query.kind === "sprite" && query.state === undefined) states = [...coverageStates(prototype)];

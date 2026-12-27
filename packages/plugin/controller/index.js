@@ -489,7 +489,7 @@ export default async function setupController({controller, plugin, logger: outpu
       }
     };
     const picture = image => image && Object.freeze({...image, toPNG: observe(image.toPNG), toRGBA: observe(image.toRGBA)});
-    const icon = read => observe(async query => picture(await read(query)));
+    const icon = (read, disproves = isRejection) => observe(async query => picture(await read(query)), disproves);
     // This reads the selection itself, so any failure but an outage counts, as in a synchronization.
     // Afterwards one unusable image says nothing about the selection.
     const snapshot = await observe(async () => {
@@ -502,6 +502,9 @@ export default async function setupController({controller, plugin, logger: outpu
     return Object.freeze({
       definitionIdentity: snapshot.definitionIdentity,
       getIcon: icon(snapshot.getIcon), getSignalIcon: icon(snapshot.getSignalIcon),
+      // An older service can still supply the existing catalog.
+      ...(snapshot.getNativeIcon && {getNativeIcon: icon(snapshot.getNativeIcon,
+        error => error?.code !== "INCOMPATIBLE_SERVICE" && isRejection(error))}),
       listIcons: observe(snapshot.listIcons), getInventory: observe(snapshot.getInventory),
       ...(snapshot.getIconMenu && {getIconMenu: observe(snapshot.getIconMenu)}),
       ...(snapshot.getIcons && {getIcons: observe(async queries => (await snapshot.getIcons(queries)).map(picture))}),

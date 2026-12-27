@@ -5,6 +5,9 @@ import type {LayerRole, Region} from "../pipes/index.js";
 
 /** The largest side of a capped icon, by category. */
 export const limits: Readonly<Record<string, number>>;
+/** @internal Maximum side of a prepared icon, including visible overhang. */
+export const maxIconSide: number;
+
 /** Size bound for a capped service query, including navigation artwork. @internal */
 export function iconLimit(type: string, category?: string): number | undefined;
 
@@ -25,24 +28,25 @@ export interface IconLayer {
 export interface IconSpec {
   layers: readonly IconLayer[];
   size?: number;
+  type?: string;
 }
 /** @internal */
 export type Tint = readonly number[] | {r?: number; g?: number; b?: number; a?: number};
 /** @internal */
 export interface IconLayout {
   size: number;
-  layers: {icon: string; sha256?: string; native: number; side: number; left: number; top: number; tint: number[]}[];
+  layers: {icon: string; sha256?: string; native: number; region?: Region; side: number; left: number; top: number; tint: number[]}[];
 }
 
 /** Icon layers of a raw prototype. `prefix` selects another set, such as `starmap_`. */
-export function artwork(prototype: Record<string, any>, prefix?: string): IconSpec | undefined;
+export function artwork(prototype: Record<string, any>, prefix?: string, type?: string): IconSpec | undefined;
 /** Four channels from 0 to 1. */
 export function color(value?: Tint): number[];
 /** Draw a square RGBA layer over `output`. */
 export function composite(output: PixelBuffer, data: Uint8Array, side: number, left: number, top: number,
   tint: readonly number[]): void;
 /** Plan an icon from the shorter side of each source image, without decoding pixels. */
-export function layoutIcon(spec: IconSpec, cap: number, sources: readonly {side: number; sha256?: string}[]): IconLayout;
+export function layoutIcon(spec: IconSpec, cap: number, sources: readonly {side: number; width?: number; sha256?: string}[]): IconLayout;
 
 /** Whether a folder in an archive belongs to this mod. */
 export function isModRoot(root: string, name: string, version?: string): boolean;

@@ -179,8 +179,8 @@ async function pinned(t, options, {rows = values => values, list = [], images} =
     if (url.includes("/images/")) return images();
     if (url.includes("/icons/")) return Response.json(list);
     if (method === "GET") return Response.json(pointer);
-    return Response.json(rows(JSON.parse(body).map(({kind, type = "item", name, path, digest, capped}) => ({
-      kind, type, name, capped, digest: digest && sha(Buffer.from(name)),
+    return Response.json(rows(JSON.parse(body).map(({kind, type = "item", name, path, digest, capped, native}) => ({
+      kind, type, name, capped, native, digest: digest && sha(Buffer.from(name)),
       revision: pointer.revision, gaps: [], layers: [],
       image: {width: 1, height: 1, sha256: sha(bytes), size: bytes.length, original: path},
     }))));
@@ -188,6 +188,27 @@ async function pinned(t, options, {rows = values => values, list = [], images} =
   return {client, pointer, snapshot: options => client.principal().snapshot(options)};
 }
 const types = names => names.map(name => ({type: "item", name, category: "item", gaps: []}));
+
+test("native icon requests require an acknowledged first layer size and a separate visual digest", async t => {
+  let change = {};
+  const {snapshot} = await pinned(t, {}, {rows: ([row]) => {
+    assert.equal(row.native, true);
+    return [{...row, size: 1, nativeSize: 1, layers: [{role: "icon-0", side: 1, region: {width: 1, height: 1}}], ...change}];
+  }});
+  const reader = await snapshot({capped: true});
+  const result = await reader.getNativeIcon(item);
+  assert.equal(result.digest, sha(Buffer.from(item.name)));
+  assert.notEqual(result.digest, result.sha256);
+  for (change of [{native: undefined}, {capped: true}]) {
+    await assert.rejects(reader.getNativeIcon(item), {code: "INCOMPATIBLE_SERVICE"});
+  }
+  for (change of [{nativeSize: 2}, {nativeSize: undefined}, {size: 2}, {digest: "bad"}, {layers: []},
+    {layers: [{role: "icon-0", region: {width: 1, height: 2}}]}]) {
+    await assert.rejects(reader.getNativeIcon(item), {code: "INVALID_RESPONSE"});
+  }
+  change = {gaps: [{role: "digest", reason: "Visual digest failed"}], digest: undefined};
+  assert.equal(await reader.getNativeIcon(item), undefined);
+});
 
 test("a batch that answers other requests is rejected as a whole", async t => {
   let change;

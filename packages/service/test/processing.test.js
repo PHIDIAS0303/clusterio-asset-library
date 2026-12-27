@@ -24,6 +24,24 @@ async function setup(t) {
   return {store, layer};
 }
 
+test("one badge extent survives concurrent requests and restart, and a damaged record is remeasured", async t => {
+  const {store, layer} = await setup(t);
+  const first = processor(store);
+  const frame = await first.prepare({...layer, side: 1});
+  const expected = {left: 0, top: 0, right: 1, bottom: 1};
+  assert.deepEqual(await Promise.all([first.bounds(frame), first.bounds(frame)]), [expected, expected]);
+  assert.equal(first.stats.alphaBounds, 1);
+  const fresh = processor(store);
+  assert.deepEqual(await fresh.bounds(frame), expected);
+  assert.equal(fresh.stats.alphaBounds, 0);
+  assert.equal(fresh.stats.decodes, 0);
+  const key = identity(["icon-alpha-bounds-v1", frame.sha256]);
+  const file = join(store.root, "operations", key.slice(0, 2), key + ".json");
+  await writeRecord(file, {key, bounds: {...expected, right: 500}});
+  assert.deepEqual(await fresh.bounds(frame), expected);
+  assert.equal(fresh.stats.alphaBounds, 1);
+});
+
 test("one concurrent crop and tint, separate placement, persistent reuse, damaged output repair", async t => {
   const {store, layer} = await setup(t);
   const engine = processor(store);

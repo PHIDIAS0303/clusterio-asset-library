@@ -41,7 +41,7 @@ export async function planetPreview(directory, packId, revision) {
 
 | Start with | Call | Result |
 | --- | --- | --- |
-| Clusterio controller plugin context | `await AssetLibrary.connect(context)` | Select `principal()` and close the connection on shutdown. Icons are capped at 64 or 128 px |
+| Clusterio controller plugin context | `await AssetLibrary.connect(context)` | Select `principal()` and close the connection on shutdown. Ordinary icon reads are capped at 64 or 128 px. Request native artwork from a snapshot |
 | Directory with `catalog.json` and PNG files | `await AssetLibrary.openCatalog({directory, packId, revision})` | Enhanced icons capped at 64 or 128 px |
 | Trusted game directories or mod ZIPs keyed by mod name | `await AssetLibrary.openSources(roots)` | Call `getTexture(filename)` for an original PNG and `close()` when done |
 | Full client, exact mod pins and startup settings | `await AssetLibrary.buildFromGame({directory, packId, game, mods, roots, settings, cacheDirectory})` | Resolve definitions offline and reuse unchanged individual icons |
@@ -54,6 +54,27 @@ Controller reads use only the default pack’s publication. Scoped requests thro
 The optional controller plugin connects to the service. It no longer builds catalogs on hosts. From 0.5.0 on, upgrade the plugin, the service and this library together. Version 0.4.0 and older clients expect the retired catalog provider and return no icons with the current plugin. File readers continue to work without Clusterio or a running service. Building an offline icon catalog requires Sharp.
 
 Original textures keep their full frame layout. Request dimensions or PNG bytes without decoding the image. Only `toRGBA()` inflates the texture, which can require hundreds of MiB for large sprites. The resolver accepts original PNGs up to 64 MiB, 16,384 pixels per side and 67,108,864 pixels total.
+
+## Read one native icon
+
+Use the same snapshot for the selection, artwork and visual digest. A controller snapshot exposes this method when its provider supports it. A service snapshot can also request it. A saved catalog contains only the sizes it was built with.
+
+The first layer sets the native resolution. The library keeps that scale and extends the transparent square only when visible artwork would be clipped. A badge can make a 256 px icon wider than 256 px. Read the returned dimensions and choose a display size in the application.
+
+```js
+export async function researchImage(pack, name) {
+  const snapshot = await pack.snapshot();
+  const image = await snapshot.getNativeIcon?.({type: "technology", name});
+  if (!image) return;
+  const png = await image.toPNG();
+  await snapshot.assertCurrent();
+  return {png, width: image.width, height: image.height, digest: image.digest};
+}
+```
+
+`image.digest` is the `pixelDigestV1` of this image. The inventory digest belongs to the inventory size. Keep approvals tied to the dimensions and pixels that were reviewed. The native request prepares only the selected icon. It leaves `getIcon`, `getSignalIcon` and `getInventory` on their usual size policy.
+
+Missing or incomplete artwork, or an icon requiring more than 2,048 px per side, returns `undefined`. An older service can reject this request with `INCOMPATIBLE_SERVICE` while continuing to serve the catalog. If the selection changes, open a fresh snapshot before using its images.
 
 ## Errors, missing artwork and tests
 
