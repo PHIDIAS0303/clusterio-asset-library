@@ -6,6 +6,7 @@ import {profileGap} from "../rails/index.js";
 import {digest, iconLimit} from "../reader/internal.js";
 import {iconQuery, signalQuery} from "../reader/selection.js";
 import {uniqueIcons} from "../images/core.js";
+import {maxIconSide} from "../images/layers.js";
 import {failure, invalid} from "../errors.js";
 import {follow} from "./events.js";
 import {segment, sha, transport} from "./transport.js";
@@ -82,6 +83,7 @@ function pinned(io, info, current, report, options) {
         || !rows.every((row, index) => isAnswer(row, revision, slice[index]))) throw conflict("Unexpected asset response");
       for (const [index, row] of rows.entries()) {
         const query = slice[index];
+        if (query.native) requireSupport(row.native === true && !row.capped, "native icon layout");
         if (query.capped) {
           // Most types share their category's name. The limit for any other type depends on the caller.
           const category = categories[i + index] ?? query.category ?? query.type;
@@ -173,6 +175,20 @@ function pinned(io, info, current, report, options) {
     return (await getIcons([query]))[0];
   }
 
+  async function getNativeIcon(query) {
+    const {type, category, name} = iconQuery(query);
+    const [row] = await batch([{kind: "icon", type, category, name, native: true, digest: true}]);
+    const {image, nativeSize, digest} = row;
+    if (!image || row.gaps.length) return undefined;
+    const first = row.layers[0];
+    if (!sha(digest) || !Number.isSafeInteger(nativeSize) || nativeSize < 1 || first?.role !== "icon-0"
+      || first.region?.width !== nativeSize || first.region.height !== nativeSize || first.side !== nativeSize
+      || image.width !== image.height || image.width !== row.size || image.width < nativeSize || image.width > maxIconSide) {
+      throw failure("INVALID_RESPONSE", "Invalid native icon");
+    }
+    return Object.freeze({...image, digest});
+  }
+
   async function listIcons(category) {
     const rows = await io.request(base + "/icons/" + segment(category) + (capped ? "?capped=true" : ""));
     return rows.map(row => ({...row, source: "enhanced"}));
@@ -216,7 +232,7 @@ function pinned(io, info, current, report, options) {
   }
   return Object.freeze({
     name, revision, identity: generation, packId, definitionIdentity: info.definitionIdentity,
-    batch: queries => batch(queries), railProfile, getBelts, getPipes, getVehicles, getMachines, getIcon, getIcons, listIcons, getInventory, getIconMenu, isCurrent,
+    batch: queries => batch(queries), railProfile, getBelts, getPipes, getVehicles, getMachines, getIcon, getIcons, getNativeIcon, listIcons, getInventory, getIconMenu, isCurrent,
     async assertCurrent() { if (!await isCurrent()) throw failure("STALE", "Stale asset snapshot"); },
     async getSignalIcon(signal) { return getIcon(signalQuery(signal)); },
     async getLayers(query) { return (await batch([{...query, kind: "sprite"}]))[0]; },

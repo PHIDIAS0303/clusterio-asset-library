@@ -212,6 +212,7 @@ export async function connect({controller, plugin, plugins, logger}) {
         packId, identity, assertCurrent,
         get definitionIdentity() { assertCurrent(); return structuredClone(source.definitionIdentity); },
         getIcon: pictured(guarded("getIcon")), getSignalIcon: pictured(guarded("getSignalIcon")),
+        ...(has(source, "getNativeIcon") && {getNativeIcon: pictured(guarded("getNativeIcon"))}),
         listIcons: guarded("listIcons"), getInventory: guarded("getInventory"),
         ...(has(source, "getIconMenu") && {getIconMenu: guarded("getIconMenu")}),
         ...(has(source, "getIcons") && {getIcons: async queries => (await icons(queries)).map(picture)}),

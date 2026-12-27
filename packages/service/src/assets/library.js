@@ -4,6 +4,7 @@ import {accept, passing} from "../refusal.js";
 import {identity} from "../storage/store.js";
 import {forEachLimit, limitConcurrency} from "../concurrency.js";
 import {original} from "../processing/images.js";
+import {nativeCanvas} from "../processing/icon-canvas.js";
 import {iconMenu} from "./menu.js";
 import {railway} from "./sprites.js";
 import {expand, members, planAsset, sourceFile, validName, validateBatch, validateQuery} from "./selection.js";
@@ -23,7 +24,7 @@ export function assets(store, engine) {
   // Identify an output by what was planned. A size limit that changes nothing keeps the same output.
   const output = (pack, {kind, path, type, category, name, state}, plan) => identity([pack.revision, kind, path,
     plan.type ?? type, plan.type ? undefined : category, name,
-    state?.columns1 ? [state.direction, ...railway.map(([part]) => state.columns1[part])] : state, plan.size]);
+    state?.columns1 ? [state.direction, ...railway.map(([part]) => state.columns1[part])] : state, plan.size, plan.native]);
 
   async function verify(plan, checked) {
     const valid = [];
@@ -67,10 +68,21 @@ export function assets(store, engine) {
     if (failed) failures.layers.set(id, gaps);
     else if (!gaps.length) failures.layers.delete(id);
     const result = {...plan, revision: pack.revision, layers};
-    if (kind === "icon" && !gaps.length && !query.layersOnly) {
+    if (kind === "icon" && !gaps.length && (!query.layersOnly || query.native)) {
       try {
-        result.image = await engine.flatten(plan.size, layers);
-        failures.image.delete(id);
+        if (query.native) {
+          const canvas = await nativeCanvas(plan.size, layers, engine.bounds);
+          if (!canvas) {
+            gaps.push({role: "icon", reason: "Native artwork exceeds the icon size limit"});
+            failures.image.set(id, gaps);
+            return result;
+          }
+          Object.assign(result, canvas);
+        }
+        if (!query.layersOnly) {
+          result.image = await engine.flatten(result.size, result.layers);
+          failures.image.delete(id);
+        }
       } catch {
         gaps.push({role: "icon", reason: "Icon preparation failed"});
         failures.image.set(id, gaps);

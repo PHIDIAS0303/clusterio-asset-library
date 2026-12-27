@@ -83,7 +83,7 @@ export async function buildCatalog({packId, revision, defines, prototypes, readT
       const group = prototypes[type] ?? {};
       for (const name of Object.keys(group).sort()) {
         const proto = group[name];
-        const ordinary = artwork(proto);
+        const ordinary = artwork(proto, "", type);
         const map = category === "space-location" && artwork(proto, "starmap_");
         if (!ordinary && !map) continue;
         /** @type {any} */

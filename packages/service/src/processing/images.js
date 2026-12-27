@@ -5,6 +5,7 @@ import sharp from "sharp";
 import {pixelDigestV1} from "@solarcloud7/clusterio-asset-library";
 import {composite, textureSize} from "@solarcloud7/clusterio-asset-library/offline";
 import {once} from "../concurrency.js";
+import {validBounds, visibleBounds} from "./icon-canvas.js";
 import {count} from "../work.js";
 import {Refusal, accept} from "../refusal.js";
 import {atomic, check, digest, identity, isDigest, maxTexture, readRecord, stamp, writeRecord} from "../storage/store.js";
@@ -45,7 +46,7 @@ export function processor(store, {pixelCacheBytes = 64 * 1024 ** 2} = {}) {
   const untinted = new WeakMap();
   let retained = 0;
   const stats = {decodes: 0, crops: 0, resizes: 0, tints: 0, composites: 0, encodes: 0,
-    hits: 0, joined: 0, repairs: 0, preparedReads: 0, visualDigests: 0};
+    hits: 0, joined: 0, repairs: 0, preparedReads: 0, visualDigests: 0, alphaBounds: 0};
   const prepared = sha => join(store.root, "prepared", sha.slice(0, 2), sha + ".png");
   const operation = key => join(store.root, "operations", key.slice(0, 2), key + ".json");
 
@@ -265,18 +266,22 @@ export function processor(store, {pixelCacheBytes = 64 * 1024 ** 2} = {}) {
     });
   }
 
-  async function visualDigest(image) {
-    const key = identity(["visible-rgba-v1", image.sha256]);
+  // Placements and pack revisions can share the same prepared pixels.
+  function measure(image, version, field, validate, calculate, counter) {
+    const key = identity([version, image.sha256]);
     return shared(key, async () => {
       const index = operation(key);
       const saved = await readRecord(index).catch(() => undefined);
-      if (saved?.key === key && isDigest(saved.digest)) return saved.digest;
-      stats.visualDigests++;
-      const digest = pixelDigestV1(await pixels(image));
-      await writeRecord(index, {key, digest});
-      return digest;
+      if (saved?.key === key && validate(saved[field], image)) return saved[field];
+      stats[counter]++;
+      const result = calculate(await pixels(image));
+      await writeRecord(index, {key, [field]: result});
+      return result;
     });
   }
 
-  return {withSheet, prepare, flatten, readPrepared, visualDigest, stats};
+  const bounds = image => measure(image, "icon-alpha-bounds-v1", "bounds", validBounds, visibleBounds, "alphaBounds");
+  const visualDigest = image => measure(image, "visible-rgba-v1", "digest", isDigest, pixelDigestV1, "visualDigests");
+
+  return {withSheet, prepare, flatten, bounds, readPrepared, visualDigest, stats};
 }

@@ -32,7 +32,13 @@ Service discovery lists icon names and their resolved input identities. Only a r
 
 ## Icon sizes
 
-Direct service clients receive native first-layer geometry up to the 2,048 px compositor limit. Original requests preserve the entire verified PNG, including mip levels. The controller connection and the offline catalog builder apply the limits in the following table. Smaller icons keep their size. A category outside the table has no additional limit on the controller connection.
+Direct service clients receive native first-layer geometry up to the 2,048 px compositor limit. Original requests preserve the entire verified PNG, including mip levels. The controller's ordinary reads and the offline catalog builder apply the limits in the following table. Smaller icons keep their size. A category outside the table has no additional limit on the controller connection.
+
+Use [`snapshot.getNativeIcon`](../packages/asset-library/README.md#read-one-native-icon) to request a single full-resolution composition through the controller. Ordinary icons have a fixed canvas. A floating badge can extend past it. The native request preserves the pixel scale and adds enough room for all visible layers. The returned digest covers that size. A consumer chooses how large to display it.
+
+Layered technologies use Factorio's [IconData](https://lua-api.factorio.com/latest/types/IconData.html) layout. A shift of 50 means 50 pixels on a 128 px canvas and 100 pixels on a 256 px canvas. An explicit layer scale takes precedence. At a smaller size the library uses an exact matching level in a custom mip strip when available and otherwise resizes the first cell.
+
+For a service batch or requirement, set `native: true` on an icon and omit `capped`. The service reports `nativeSize` for the original first cell and `size` for the final square. Prepared layer offsets refer to that square. The first request measures any overhanging layers after tinting. Other requests and service restarts reuse the bounds by image digest. The service reports a gap if it cannot preserve the artwork within 2,048 px per side.
 
 The service applies the limit while it plans the icon, so a capped icon reuses the same cached sources, resizes and visual digests as every other request. The exception is a 16-bit PNG, which is decoded again for each distinct icon region and size.
 

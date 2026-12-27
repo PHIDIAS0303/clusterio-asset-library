@@ -24,7 +24,8 @@ export function createRenderer(readTexture) {
     if (!validSheetHeader(bytes) || !bytes.subarray(0, 8).equals(signature)) {
       throw new Error("Invalid source geometry for " + ref);
     }
-    const identity = {sha256: digest(bytes), side: Math.min(bytes.readUInt32BE(16), bytes.readUInt32BE(20))};
+    const width = bytes.readUInt32BE(16);
+    const identity = {sha256: digest(bytes), width, side: Math.min(width, bytes.readUInt32BE(20))};
     files.set(ref, identity);
     recent.set(ref, bytes);
     retained += bytes.length;
@@ -54,14 +55,14 @@ export function createRenderer(readTexture) {
 
   async function render({size, layers}) {
     const output = new PNG({width: size, height: size, fill: true});
-    for (const {icon, sha256, native, side, left, top, tint} of layers) {
+    for (const {icon, sha256, native, region, side, left, top, tint} of layers) {
       let bytes = recent.get(icon);
       if (!bytes) {
         bytes = await readTexture(icon);
         if (!bytes || digest(bytes) !== sha256) throw new Error("Source changed during render");
       }
       const data = await sharp(bytes, {limitInputPixels: 16_777_216})
-        .extract({left: 0, top: 0, width: native, height: native})
+        .extract(region ?? {left: 0, top: 0, width: native, height: native})
         .resize(side, side).toColourspace("srgb").ensureAlpha().raw().toBuffer();
       composite(output, data, side, left, top, tint);
     }

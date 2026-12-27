@@ -88,6 +88,8 @@ export interface AssetSnapshot extends AssetReader {
   getIconMenu?(categories: readonly string[]): Promise<IconMenu | undefined>;
   /** In request order, with undefined for missing icons. Optional on older providers and offline readers. */
   getIcons?(queries: readonly IconQuery[]): Promise<readonly (AssetImage | undefined)[]>;
+  /** Present on service-backed controllers with native icon support. The digest covers this size's pixels. */
+  getNativeIcon?(query: IconQuery): Promise<(AssetImage & {readonly digest: string}) | undefined>;
   /** Compare within this open pack. Replacements and revocations change the identity. */
   readonly identity: string;
   readonly packId?: number;
