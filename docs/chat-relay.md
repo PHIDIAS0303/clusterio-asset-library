@@ -47,7 +47,9 @@ git diff -- test/fixtures/chat-relay-v1.json
 pnpm test
 ```
 
-The paired Chat Relay integration uses `test/lib/graphicsContract.test.ts` against the adjacent Asset Library package during development. From its repository root, run the focused test with Node 24.
+Chat Relay pins the published Asset Library package. To test an unpacked candidate instead, set `CHAT_RELAY_CHECKOUT` to a trusted Chat Relay checkout and run `pnpm run test:relay` from the Asset Library root. The check replaces the package link only in a temporary copy and verifies which library loads.
+
+To test the pinned package, run the focused test with Node 24 from the Chat Relay root.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -57,7 +59,7 @@ pnpm exec vitest run test/lib/graphicsContract.test.ts
 The two-plugin integration test in `ci/graphics.test.mjs` uses the Asset Library plugin and fixture generator. Prepare both checkouts and build the plugin as described in [setup](clusterio.md#setup). In PowerShell at the **Chat Relay** root, set `GRAPHICS_CHECKOUT` to the absolute path of the Asset Library checkout.
 
 ```powershell
-$env:GRAPHICS_CHECKOUT = 'C:\path\to\clusterio-graphics'
+$env:GRAPHICS_CHECKOUT = 'C:\path\to\clusterio-asset-library'
 pnpm run test:graphics
 ```
 

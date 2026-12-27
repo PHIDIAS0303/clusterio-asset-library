@@ -8,7 +8,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/solarcloud7/clusterio-graphics.git",
+    "url": "git+https://github.com/solarcloud7/clusterio-asset-library.git",
     "directory": "packages/asset-library"
   },
   "publishConfig": {

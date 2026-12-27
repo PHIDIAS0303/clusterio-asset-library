@@ -9,13 +9,13 @@ permissions:
 
 # Serialize version checks and changes to npm distribution tags.
 concurrency:
-  group: graphics-npm
+  group: asset-library-npm
   cancel-in-progress: false
 
 jobs:
   checks:
     if: >-
-      github.repository == 'solarcloud7/clusterio-graphics' && github.event_name == 'push' &&
+      github.repository == 'solarcloud7/clusterio-asset-library' && github.event_name == 'push' &&
       github.ref_type == 'tag' && github.event.created && !github.event.deleted && !github.event.forced
     uses: ./.github/workflows/ci.yml
 

@@ -1,13 +1,13 @@
 # Release Clusterio Asset Library
 
-Pushing a new version tag on a reviewed commit in `main` history authorizes a public npm release. Only `@solarcloud7/clusterio-asset-library` is published. The workspace root, service and Clusterio plugin stay private. The [source repository](https://github.com/solarcloud7/clusterio-graphics) is public.
+Pushing a new version tag on a reviewed commit in `main` history authorizes a public npm release. Only `@solarcloud7/clusterio-asset-library` is published. The workspace root, service and Clusterio plugin stay private. The [source repository](https://github.com/solarcloud7/clusterio-asset-library) is public.
 
 ## Before the first direct release
 
 1. Retire the old workflow. Check npm for outstanding submissions, let any earlier publication jobs finish and delete the repository Actions variable `ASSET_LIBRARY_PUBLISH`. Merge the new workflow into `main` before granting direct publication.
 2. Protect `v*` tags with an active GitHub tag ruleset. Restrict creation to release maintainers and prevent updates and deletion. Protect changes to release workflows on `main`. A tag can run the workflow from the tagged commit, so control who can create the tag.
 3. In the GitHub environment `npm-publish`, choose **Selected branches and tags**. Replace the `main` branch rule with a **Tag** rule for `v*`. Allow no branches. A branch named like a version must never have access.
-4. In the [npm package settings](https://www.npmjs.com/package/@solarcloud7/clusterio-asset-library), configure the [trusted publisher](https://docs.npmjs.com/trusted-publishers/) for GitHub Actions. Use owner `solarcloud7`, repository `clusterio-graphics`, workflow file `publish.yml` and environment `npm-publish`. Enable direct `npm publish`. Leave separate dist-tag management disabled. No stored npm credential is needed. The workflow requests provenance so a consumer can trace the exact npm archive to the source and GitHub run.
+4. In the [npm package settings](https://www.npmjs.com/package/@solarcloud7/clusterio-asset-library), configure the [trusted publisher](https://docs.npmjs.com/trusted-publishers/) for GitHub Actions. Use owner `solarcloud7`, repository `clusterio-asset-library`, workflow file `publish.yml` and environment `npm-publish`. Enable direct `npm publish`. Leave separate dist-tag management disabled. No stored npm credential is needed. The workflow requests provenance so a consumer can trace the exact npm archive to the source and GitHub run.
 
 ## Verify a candidate
 

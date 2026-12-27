@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {execFileSync, execSync} from "node:child_process";
-import {copyFile, lstat, mkdir, mkdtemp, realpath, rm, symlink} from "node:fs/promises";
+import {copyFile, lstat, mkdir, mkdtemp, realpath, rm, symlink, unlink} from "node:fs/promises";
 import {createRequire} from "node:module";
 import {tmpdir} from "node:os";
 import {dirname, join, resolve} from "node:path";
@@ -27,8 +27,8 @@ export function consumerEnvironments(parent = process.env) {
 }
 
 // Copy just the tracked inputs from the explicitly trusted working tree, including
-// its uncommitted changes. The frozen development link targets the unpacked candidate.
-async function copyRelay(source, files, cwd, workspace, env) {
+// its uncommitted changes.
+async function copyRelay(source, files, cwd, env) {
   const tracked = execFileSync("git", ["ls-files", "-z", "--", ...files], {cwd: source, env, encoding: "utf8"});
   for (const file of tracked.split("\0").filter(Boolean)) {
     const input = join(source, file);
@@ -37,7 +37,6 @@ async function copyRelay(source, files, cwd, workspace, env) {
     await mkdir(dirname(dest), {recursive: true});
     await copyFile(input, dest);
   }
-  await symlink(workspace, join(dirname(cwd), "clusterio-graphics"), "junction");
 }
 
 export async function runRelay(workspace) {
@@ -47,9 +46,14 @@ export async function runRelay(workspace) {
   const temp = await mkdtemp(join(tmpdir(), "asset-consumer-"));
   const cwd = join(temp, "chat_relay");
   try {
-    await copyRelay(source, files, cwd, workspace, git);
+    await copyRelay(source, files, cwd, git);
     execSync("corepack pnpm install --ignore-scripts --frozen-lockfile", {cwd, stdio: "inherit", env: scripts});
     const name = "@solarcloud7/clusterio-asset-library";
+    // Chat Relay pins the published package. Replace only the link in this disposable install.
+    const link = join(cwd, "node_modules", name);
+    assert.ok((await lstat(link)).isSymbolicLink(), "Expected a pnpm link to the Asset Library");
+    await unlink(link);
+    await symlink(join(workspace, "packages/asset-library"), link, "junction");
     const entry = createRequire(join(cwd, "package.json")).resolve(name);
     assert.equal(await realpath(entry), await realpath(join(workspace, "packages/asset-library/index.js")),
       "Chat Relay did not resolve the unpacked candidate");
