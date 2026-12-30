@@ -188,7 +188,7 @@ export function* expand(pack, query) {
     const member = {kind: query.kind, type, name, capped: query.capped, native: query.native};
     let states = [query.state];
     try {
-      if (query.kind === "sprite" && query.state === undefined) states = [...coverageStates(prototype)];
+      if (query.kind === "sprite" && query.state === undefined) states = [...coverageStates(prototype, type)];
       check(states.length, "Unsupported or empty state set");
     } catch (error) {
       yield {query: member, reason: error.message + " for " + name};

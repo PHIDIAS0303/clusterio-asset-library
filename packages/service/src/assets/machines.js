@@ -1,8 +1,8 @@
 import {setImmediate as pause} from "node:timers/promises";
-import {machinePicture, pictureBounds} from "@solarcloud7/clusterio-asset-library/machines";
+import {pictureBounds} from "@solarcloud7/clusterio-asset-library/machines";
 import {accept} from "../refusal.js";
 import {checkRegion, sourceFile, validateBatch, validName} from "./selection.js";
-import {own} from "./sprites.js";
+import {machineForType, own} from "./sprites.js";
 
 // The file and region of a layer, or why the pack doesn't have it.
 export function sheet(pack, {filename, region}) {
@@ -15,7 +15,7 @@ export function sheet(pack, {filename, region}) {
 function machine(pack, {type, name, options}) {
   const prototype = own(own(pack.prototypes, type), name);
   if (!prototype) return {type, name, layers: [], bounds: null, gaps: [{path: type + "." + name, reason: "missing-prototype"}], excluded: []};
-  const picture = machinePicture(prototype, options), layers = [], gaps = [...picture.gaps];
+  const picture = machineForType(prototype, type, options), layers = [], gaps = [...picture.gaps];
   for (const layer of picture.layers) {
     const source = sheet(pack, layer);
     if (typeof source === "string") gaps.push({path: layer.path, reason: source});

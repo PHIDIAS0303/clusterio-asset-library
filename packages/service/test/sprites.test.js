@@ -67,3 +67,22 @@ test("a sprite that is a glow and a light is ordinary artwork, as everywhere in 
   assert.deepEqual(layers.map(l => l.role), ["body", "body", "light", "body", "shadow"]);
   assert.deepEqual(gaps, []);
 });
+
+test("machine coverage distinguishes equal first frames with different playback and limits large cycles", () => {
+  const east = {...sprite, frame_count: 2, frame_sequence: [1, 2, 1], repeat_count: 2};
+  const prototype = {graphics_set: {animation: {north: sprite, east}}};
+  assert.deepEqual([...coverageStates(prototype)].map(({direction, frame}) => [direction, frame]),
+    [[0, 0], [4, 0], [4, 1], [4, 2], [4, 3], [4, 4], [4, 5]]);
+  east.repeat_count = 2000;
+  assert.throws(() => [...coverageStates(prototype)], /Unsupported animation range/);
+});
+
+test("machine defaults keep idle artwork and glow, excluding activity, shadow and unrequested connections", () => {
+  const idle = {layers: [sprite, {...sprite, draw_as_glow: true}, {...sprite, draw_as_shadow: true}]};
+  const prototype = {graphics_set: {idle_animation: idle, animation: {...sprite, x: 2}},
+    fluid_box: {pipe_covers: {north: sprite}}};
+  const {layers, gaps} = plan(prototype, {});
+  assert.deepEqual(gaps, []);
+  assert.deepEqual(layers.map(l => [l.role, l.region.left]), [["body", 0], ["glow", 0]]);
+  assert.equal(plan(prototype, {direction: "southeast"}).gaps[0].reason, "invalid-direction");
+});
