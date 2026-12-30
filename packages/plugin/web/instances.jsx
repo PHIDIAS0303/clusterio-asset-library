@@ -34,7 +34,8 @@ function Row({row, status, options, packs, access, client, onView, onChoose}) {
     : packId === status.selected?.packId ? status.selected.name : "Deleted mod pack");
   const problem = shared && made.state === "none" ? packProblem(status) : undefined;
   const working = made.state === "working", canExport = access.canManage && made.ready && !working;
-  const hint = !["installed", "unread"].includes(view.state) && version ? "Download Factorio " + version + " first" : undefined;
+  const hint = view.startup ? "Export after this version passes verification"
+    : !["installed", "unread"].includes(view.state) && version ? "Download Factorio " + version + " first" : undefined;
   return <tr className={shared ? "al-default" : undefined} data-row={shared ? "default" : name}>
     <th scope="row">
       {shared ? name : <Link to={"/instances/" + row.id + "/view"}>{name}</Link>}
@@ -48,8 +49,8 @@ function Row({row, status, options, packs, access, client, onView, onChoose}) {
           options={options} showSearch onChange={value => choose({version: value})}/>
         <span className="al-slot"><VersionButton row={row} view={view} canManage={access.canManage && !busy} act={act} client={client}/></span>
       </div>
-      {view.state === "busy" && <div className="al-progress"><Progress percent={view.percent ?? 100} status="active" showInfo={view.percent !== null}
-        size="small" aria-label={"Factorio " + version + " download"}/><div className="al-caption" role="status">{view.label}</div></div>}
+      {view.state === "busy" && <div className="al-progress">{!view.startup && <Progress percent={view.percent ?? 100} status="active" showInfo={view.percent !== null}
+        size="small" aria-label={"Factorio " + version + " download"}/>}<div className="al-caption" role="status">{view.label}</div></div>}
       {["missing", "unread"].includes(view.state) && view.reason && <div className="al-caption">{view.reason}</div>}
       {view.state === "failed" && <div className="al-caption al-failed">{view.reason}</div>}
     </td>
@@ -94,6 +95,7 @@ function Panels({status, client, access, instances, packs, synced, onView}) {
   }, [client, access.canSelect]);
   const known = versions(status, releases), rows = instanceRows(status, instances, known);
   const options = versions(status, releases, rows.map(({version}) => version)), choices = packOptions(packs);
+  const checks = status.clients.filter(c => c.verification === "checking" && c.startup);
 
   async function choose(row, next) {
     if (!row.shared) {
@@ -111,6 +113,8 @@ function Panels({status, client, access, instances, packs, synced, onView}) {
   return <>
     <section className="al-panel al-table" data-section="instances">
       <div className="al-heading"><h3><CloudServerOutlined/>Instances</h3></div>
+      {checks.length > 0 && <div className="al-caption" role="status">{checks.map(c =>
+        (c.startup === "active" ? "Checking Factorio " : "Queued for verification · ") + c.version).join(" · ")}</div>}
       <table aria-label="Instances">
         <thead><tr><th>Instance</th><th>Factorio version</th><th>Mod pack</th><th>Artwork</th></tr></thead>
         <tbody>{rows.map(row => <Row key={row.key} row={row} status={status} options={options} packs={choices} access={access} client={client}

@@ -250,6 +250,7 @@ export interface ClientInstallation {
   arch: string;
   bundled: readonly {name: string; version: string}[];
   verification: "checking" | "verified" | "missing" | "rejected" | "changed";
+  startup?: "queued" | "active";
   verifiedAt: string | null;
   reason: string | null;
   /** The folder on the service machine. Null for a copy kept in the library's own storage. */

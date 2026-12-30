@@ -10,8 +10,9 @@ const usable = ({verification, edition}) => verification === "verified" && editi
 // A release is `{version, stable}`.
 export function versions(status, releases = [], also = []) {
   const installed = new Set(status.clients.filter(usable).map(({version}) => version));
+  const local = status.clients.filter(c => c.verification !== "missing" && c.edition !== "headless").map(c => c.version);
   const stable = new Set(releases.filter(release => release.stable).map(({version}) => version));
-  return [...new Set([...installed, ...releases.map(({version}) => version), ...also.filter(Boolean)])].filter(version => isVersion(version)
+  return [...new Set([...local, ...releases.map(({version}) => version), ...also.filter(Boolean)])].filter(version => isVersion(version)
     && Number(version.split(".")[0]) >= 2).sort(newestFirst).map(value => ({value, label: value, installed: installed.has(value), stable: stable.has(value)}));
 }
 
@@ -20,6 +21,9 @@ export function versionState(version, {clients, downloads}) {
   if (!version) return {state: "none"};
   // Files that are gone, such as after another folder was chosen, can simply be downloaded again.
   const found = clients.filter(client => client.version === version && client.verification !== "missing"), job = downloads?.current;
+  const pending = found.filter(c => c.verification === "checking" && c.startup);
+  if (pending.length) return {state: "busy", startup: true, percent: null,
+    label: pending.some(c => c.startup === "active") ? "Checking the installed files" : "Queued for verification"};
   if (found.some(usable)) return {state: "installed"};
   if (job?.version === version && busyPhases[job.phase]) {
     const measured = job.phase === "downloading" && job.total;
@@ -38,8 +42,8 @@ export function versionState(version, {clients, downloads}) {
 export function exportState({version, packId}, status, now = new Date()) {
   const row = status.exports?.find(item => item.version === version && item.packId === packId);
   const at = row?.exportedAt && when(row.exportedAt, now), viewable = !!at;
-  const files = versionState(version, status).state;
-  const ready = !!version && packId !== undefined && ["installed", "unread"].includes(files);
+  const {state: files, startup} = versionState(version, status);
+  const ready = !!version && packId !== undefined && (startup || ["installed", "unread"].includes(files));
   switch (row?.state) {
     case "working": return {state: "working", caption: "Exporting…", viewable};
     case "ready": return {state: "ready", caption: "Exported " + at, viewable, ready};

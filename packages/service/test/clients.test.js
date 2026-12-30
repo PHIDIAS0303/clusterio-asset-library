@@ -36,6 +36,10 @@ const spec = {game, mods: [base]};
 const query = {kind: "icon", category: "item", name: "iron"};
 const selection = "clusterio.default";
 
+// Tests about the outcome of a full scan start at its completion. Opening the service now precedes it.
+const checked = (t, api) => t.waitFor(() => assert.ok(api.dashboard().clients.every(row => !row.startup)),
+  {interval: 5, timeout: 5000});
+
 test("a new pack prepares shared icons before publication and reuses them across consumers and restarts", async t => {
   const f = await mounted(t);
   const options = {...f.options, prepareIcons: true};
@@ -103,6 +107,7 @@ test("mounted builds use no game objects, reuse a saved dump and serve verified 
   const f = await mounted(t);
   const api = await openService(f.options);
   t.after(() => api.close());
+  await checked(t, api);
   const [client] = api.dashboard().clients;
   assert.equal(client.verification, "verified");
   assert.equal(client.edition, "unknown");
@@ -142,6 +147,7 @@ test("mounted builds use no game objects, reuse a saved dump and serve verified 
   await second.close();
   const third = await openService(f.options);
   t.after(() => third.close());
+  await checked(t, third);
   assert.equal(third.dashboard().clients[0].verification, "changed");
 });
 
@@ -170,10 +176,12 @@ test("two builds need a pin and a missing mount cannot silently switch an existi
   const open = async () => {
     const api = await openService({...f.options, run: assert.fail});
     t.after(() => api.close());
+    await checked(t, api);
     return api;
   };
   const original = await openService(f.options);
   t.after(() => original.close());
+  await checked(t, original);
   const [{manifest}] = original.dashboard().clients;
   const first = await original.select(selection, spec, {packId: 1});
   await original.close();
@@ -211,6 +219,7 @@ test("a passing error at the start doesn't switch a pack to another build of the
   const restore = interrupt(t, f.file);
   const api = await openService({...f.options, ...quick});
   t.after(() => api.close());
+  await checked(t, api);
   assert.deepEqual(api.dashboard().clients.map(({verification}) => verification).sort(), ["checking", "verified"]);
   assert.equal(api.pointer(selection).outdated, undefined);
   restore();
@@ -309,6 +318,7 @@ test("a passing error never marks a client as changed, is reported as itself and
   // The same at a start leaves the client to be read again, and the rest of the library works.
   const restore = interrupt(t, f.file), second = await openService(options);
   t.after(() => second.close());
+  await checked(t, second);
   const [busy] = second.dashboard().clients;
   assert.deepEqual([busy.verification, busy.manifest], ["checking", manifest]);
   assert.match(busy.reason, /couldn't be read right now/);
@@ -360,6 +370,7 @@ test("a damaged list of clients is made again from the client folder, and the st
     await writeFile(file, damaged);
     const api = await openService({...options, run: assert.fail});
     t.after(() => api.close());
+    await checked(t, api);
     assert.equal(api.dashboard().clients[0].verification, "verified");
     assert.equal((await api.select(selection, spec, {packId: 1})).revision, revision);
     assert.equal(lines.length, 1);
@@ -452,6 +463,7 @@ test("a client that was refused by mistake is read again after a day", async t =
   const f = await mounted(t), restore = unreadable(t, f.file, "ENOENT");
   const api = await openService({...f.options, settleMs: 5, log() {}}), phase = async () => (await api.select(selection, spec, {packId: 1})).phase;
   t.after(() => api.close());
+  await checked(t, api);
   t.mock.timers.tick(minute);
   assert.equal(await phase(), "acquiring");
   restore();
@@ -467,6 +479,7 @@ test("an error that isn't about the contents never refuses an intact client", as
   let restore = interrupt(t, icons, "EIO");
   const api = await openService({...f.options, settleMs: 5, log() {}});
   t.after(() => api.close());
+  await checked(t, api);
   assert.doesNotMatch(api.dashboard().clients[0].reason, /base graphics/);
   restore();
   t.mock.timers.tick(minute);
@@ -624,6 +637,7 @@ test("a verified client with a file that can't be read says so, is logged once a
 
 test("an intact list of clients that can't be read stops the start and stays as it is", async t => {
   const f = await mounted(t), first = await openService(f.options);
+  await checked(t, first);
   await first.close();
   const file = join(f.options.directory, "clients.json"), before = await readFile(file, "utf8");
   for (const code of ["EACCES", "EIO", "EMFILE"]) {

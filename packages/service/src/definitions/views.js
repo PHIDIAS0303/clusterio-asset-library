@@ -58,16 +58,16 @@ export function views(store, stats, registry) {
     return root;
   }
 
-  function view(source) {
-    if (source.external) return registry.prepare(source);
+  function view(source, checked) {
+    if (source.external) return registry.prepare(source, checked);
     return once(pending, source.id, () => materialize(source));
   }
 
-  async function prepare(game, mods, dir) {
+  async function prepare(game, mods, dir, checked) {
     check(game.platform === process.platform && game.arch === process.arch,
       "No compatible Factorio worker for this installation");
     stats.workspaces++;
-    const install = await view(game);
+    const install = await view(game, checked);
     await attach(mods, dir);
     return {data: join(install, "data"), binary: join(install, game.binary)};
   }

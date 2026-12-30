@@ -66,7 +66,7 @@ export function sources(store, options = {}, announce = () => {}) {
       if (requested) accept(manifest, "Unknown source", 404);
       check(manifest, "Source manifest unavailable");
       if (manifest.external) {
-        for (const entry of manifest.files) store.bind(entry, () => registry.locate(id, entry));
+        for (const entry of manifest.files) store.bind(entry, read => registry.locate(id, entry, read));
       }
       if (known.size >= 100) known.delete(known.keys().next().value);
       known.set(id, {...manifest, id, entries: new Map(manifest.files.map(file => [file.path, file]))});
@@ -171,6 +171,7 @@ export function sources(store, options = {}, announce = () => {}) {
     const files = [];
     async function scan(dir) {
       for (const item of await readdir(join(source, dir), {withFileTypes: true})) {
+        batch.signal?.throwIfAborted();
         const path = dir ? dir + "/" + item.name : item.name;
         check(item.isFile() || item.isDirectory(), "Linked or special installation file " + path);
         layout.add(path, item.isDirectory());
@@ -187,6 +188,7 @@ export function sources(store, options = {}, announce = () => {}) {
     check(files.includes(binary) && files.includes("doc-html/runtime-api.json"),
       "Missing Factorio executable or runtime API");
     await forEachLimit(files, 4, async path => {
+      batch.signal?.throwIfAborted();
       const file = join(source, path);
       const before = await lstat(file, {bigint: true});
       check(before.isFile(), "Installation changed during import");
@@ -194,6 +196,7 @@ export function sources(store, options = {}, announce = () => {}) {
       if (batch.external && path === binary && process.platform !== "win32") {
         check(before.mode & 0o111n, "Factorio binary is not executable");
       }
+      batch.signal?.throwIfAborted();
       const staged = await batch.receive(batch.stampsOnly ? null : createReadStream(file),
         {limit: maxArchive, png: /\.png$/i.test(path), executable, path, before});
       const entry = batch.stampsOnly ? staged : describe(path, staged, executable);
@@ -203,6 +206,7 @@ export function sources(store, options = {}, announce = () => {}) {
       layout.files.push(entry);
       stats.verifiedFiles++;
     });
+    batch.signal?.throwIfAborted();
     const contents = layout.finish();
     const entries = new Map(contents.files.map(entry => [entry.path, entry]));
     categories(await batch.read(entries.get("doc-html/runtime-api.json")), game);
@@ -333,7 +337,7 @@ export function sources(store, options = {}, announce = () => {}) {
     const result = [];
     for (const source of [...mods, game]) {
       if (!source) continue;
-      const affected = source.external ? !registry.find(source.id)
+      const affected = source.external ? !registry.readable(source.id)
         : needed.size > 0 && source.files.filter(file => needed.delete(file.sha256)).length > 0;
       if (!affected) continue;
       if (source === game) result.push({kind: "installation", game: spec.game, installation: game.id});

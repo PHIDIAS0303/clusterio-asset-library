@@ -102,9 +102,10 @@ async function initialize(store, options) {
         processing: images.stats});
     },
   });
+  original.registry.start();
   return {api, async stop() {
     clearInterval(timer);
     silence();
-    await Promise.all([clients.close(), looking]);
+    await Promise.all([original.registry.close(), clients.close(), looking]);
   }};
 }

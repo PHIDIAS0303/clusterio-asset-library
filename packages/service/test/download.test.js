@@ -97,7 +97,7 @@ test("a missing client is downloaded, verified and used by the waiting pack", {s
   await f.api.close();
   const again = await openService(f.options);
   t.after(() => again.close());
-  assert.equal(again.dashboard().clients[0].verification, "verified");
+  await t.waitFor(() => assert.equal(again.dashboard().clients[0].verification, "verified"));
 });
 
 test("the files of a download are read once, although its pack is selected again as soon as the folder is announced", {skip: !supported}, async t => {
