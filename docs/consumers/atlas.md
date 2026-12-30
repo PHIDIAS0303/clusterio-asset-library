@@ -4,7 +4,7 @@
 
 Atlas supplies world state and draws the map. The Asset Library interprets Factorio artwork, selects layers and shares reusable image preparation. Atlas can run shared selectors locally with verified resources. The service also offers a [direct reader](service.md#atlas).
 
-**Terrain** · [From an existing save to an interactive map](atlas/terrain.md) describes the approved design. The goal is to read actual terrain placement and draw visible chunks on demand without capturing a second world. Atlas currently displays a raster background. The published library has no general save importer yet.
+The [terrain artwork guide](atlas/terrain.md) covers verified regions and the proposed rules for selecting transition layers from supplied material and neighbor facts.
 
 ## One texture reader, two kinds of output
 
@@ -31,7 +31,7 @@ flowchart TD
 | Spidertron marker | Return the original strip as PNG and the optional marker as RGBA | Crop the leading square, add a transparent pixel on all sides, anchor at (33, 33) and keep the existing mover key |
 | Animated machine | Interpret the prototype and select supported frames, layers and placement | Supply observed direction, activity and connections, then draw the selected layers |
 | Ground and elevated rails | Apply shared variation and geometry rules for supported parts | Determine connectivity and vehicle positions, then apply the drawing order |
-| [Terrain from a save](atlas/terrain.md) (planned) | Read placements, select transitions and prepare reusable textures | Supply the save and pack association, store world state and draw visible geometry |
+| [Terrain artwork](atlas/terrain.md) | Prepare verified source regions. Transition layer selection is proposed. | Supply the pack revision, material, variation and observed neighbors, then place and draw the layers |
 
 The shared resolver also supports versioned mod ZIPs. The native sprite build uses extracted directories under the operator’s art root. Runtime artwork comparisons read verified mod archives. That keeps source selection in one place and lets each renderer reuse path validation.
 

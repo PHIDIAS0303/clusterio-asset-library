@@ -28,7 +28,7 @@ The examples measure the encoded PNG returned by `toPNG()`. The same 64 × 64 ic
 | [Factograph](blueprints.md#factograph-native-rails) | Native rail renderer | Original PNGs from installed game modules | Sprite rectangles, variations, layer order, caching and source hashes |
 | [Surface Export](surface-export.md) | Example controller and web view | A pack-specific planet icon | Destination selection, authorization and display size |
 
-The [published package](https://www.npmjs.com/package/@solarcloud7/clusterio-asset-library) supplies the readers used in these examples. The [Atlas terrain design](atlas/terrain.md) describes a separate, planned save reader and on-demand map rendering. The [cover icon](blueprints.md#draw-the-cover) and Surface Export guides show how to integrate other consumers.
+The [published package](https://www.npmjs.com/package/@solarcloud7/clusterio-asset-library) supplies the readers used in these examples. The [terrain artwork guide](atlas/terrain.md) describes verified texture regions and proposed transition rules. The [cover icon](blueprints.md#draw-the-cover) and Surface Export guides show how to integrate other consumers.
 
 ## What changes when a mod moves an icon?
 
