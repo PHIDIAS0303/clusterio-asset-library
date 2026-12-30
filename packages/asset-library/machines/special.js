@@ -65,14 +65,16 @@ export function special(selection) {
   switch (prototype.type) {
     case "fusion-generator": return fusion(selection);
     case "offshore-pump": return pump(selection);
+    case "mining-drill":
     case "thruster": {
-      // The thruster's static rim extends beyond the animated nozzle.
+      // The drill footing and thruster rim extend beyond the animated body.
       const source = Object.hasOwn(set, "integration_patch") ? set : prototype;
       if (Object.hasOwn(source, "integration_patch")) {
         const path = source === set ? root + ".integration_patch" : "integration_patch";
         const renderLayer = set.integration_patch_render_layer ?? prototype.integration_patch_render_layer ?? "lower-object";
         visit(source.integration_patch, path, {renderLayer, pick: still});
       }
+      if (prototype.type === "mining-drill") break;
       for (const key of ["flame", "flame_effect"]) {
         if (Object.hasOwn(set, key)) exclude(root + "." + key, "activity");
       }

@@ -28,6 +28,7 @@ const files = [
   "machines/fluids.js",
   "machines/fourway.js",
   "machines/frames.js",
+  "machines/idle.js",
   "machines/index.d.ts",
   "machines/index.js",
   "machines/leftovers.js",

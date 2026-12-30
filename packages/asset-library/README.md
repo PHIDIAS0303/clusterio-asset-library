@@ -120,7 +120,7 @@ export function drawMachine(prototype, drawLayer) {
   if (!bounds) return;
   for (const layer of layers) {
     // The game picks this color while it runs, such as red or green for a lamp. In white it would be wrong.
-    const color = layer.applyTint ?? layer.recipeTint ?? layer.moduleTint;
+    const color = layer.applyTint ?? layer.recipeTint ?? layer.moduleTint ?? (layer.runtimeTint && "force");
     if (color) console.warn("Left out without its color:", layer.path, color);
     else drawLayer(layer, bounds.anchorX + layer.x, bounds.anchorY + layer.y);
   }
@@ -141,7 +141,8 @@ Every texture of the prototype ends up in exactly one place:
 - `excluded` are known parts that this picture doesn't show, such as a frozen
   patch, another direction or a pipe connection.
 - `gaps` are parts that couldn't be selected, also unknown ones from a mod. The
-  layers beside them stay usable. The picture is complete when `gaps` is empty.
+  layers beside them stay usable. Check for both selection gaps and unresolved
+  colors before treating a picture as complete.
 
 Each entry has a `path`, which is a place in the prototype and not a file, and a
 `reason`. `exclusionReasons` and `gapReasons` list all reasons. Later versions can
@@ -150,7 +151,10 @@ that doesn't exist, returns no layers, and `gaps` only says why.
 
 | Option | Meaning |
 | --- | --- |
-| `direction` | 0 north (default), 4 east, 8 south or 12 west |
+| `direction` | 0 north (default), 4 east, 8 south or 12 west. Eight-way folded ammo turrets also take 2 northeast, 6 southeast, 10 southwest and 14 northwest |
+| `ghost` | Pass `true` for a planned building. Returns `unsupported-ghost` and no layers |
+| `resourceTarget` | Pass `"present"` for a known target, `"absent"` for an observed empty target or `"inapplicable"` when there is no mining interface. Omit when unknown |
+| `fusionDisconnected` | With `connections`, pass `true` only for an isolated fusion reactor with no neighbor links |
 | `pixelsPerTile` | The size of the output. The default is 64, like most original pictures |
 | `frame` | Steps since the start of the animation, from 0. Each layer starts over after its own `frames` steps |
 | `active` | `true` shows the running instead of the idle animation. Effects such as smoke and fire stay excluded |
@@ -169,15 +173,44 @@ Colors that depend on the game stay yours. A layer with `applyTint`, `recipeTint
 
 | Field | Where the color comes from |
 | --- | --- |
-| `applyTint: "status"` | `status_colors` in the same graphics set of the prototype, such as `idle` or `working` |
+| `applyTint: "status"` | Look up the observed status (such as `no_power`) in `status_colors` of the selected graphics set. An idle animation alone does not tell you the status |
+| `applyTint: "resource-color"` | The observed resource prototype's `mining_visualisation_tint` from the same pack |
 | Other `applyTint` | The ore, the fluid or the visual state, as its name says |
-| `recipeTint` | `crafting_machine_tint` of the recipe |
+| `recipeTint` | Look up that channel in the assigned recipe's `crafting_machine_tint`, such as `crafting_machine_tint.primary` |
 | `moduleTint` | `beacon_tint` of the installed module. Without a module it is `no_modules_tint` of the graphics set. Its default is "no color", so leave the layer out then |
 
 `runtimeTint` marks the color of the player or force, and `tintAsOverlay` says how to
-apply it. Machines are at rest: the doors of a silo are
-closed and the slots of a beacon are empty. The crane of an agricultural tower is a
-gap, because the game places its parts in three dimensions.
+apply it. When a color or its source is unknown, draw only the resolved layers, report
+the missing input and keep the picture incomplete. Never substitute white.
+
+For a drill with a known ore, multiply the layer's RGBA tint by the ore color
+component by component. An unknown target keeps the same color requirement.
+An observed empty target excludes that visual as `no-resource`. An assembler
+reusing the drill art has no mining interface and can exclude it as
+`inapplicable-resource`. Neither observation suppresses a status lamp or a
+recipe tint. Choose `wet` independently, from the enabled fluid input. A drill's
+static `integration_patch` remains visible even with an empty target. Its default
+render layer is `lower-object`.
+
+### Idle pictures and unverified states
+
+`machineDirections(prototype)` lists the headings to check. A folded, uncharged
+ammo turret with named eight-way pictures uses the exact heading of both the base
+and folded animation. The ammo cell stays parked at step zero. Supply the force
+color for both masks. Charge effects, indicators and attack phases are excluded.
+A missing heading is a gap. Attacking and rotated-sheet turrets remain unsupported.
+
+The doors of a silo are closed and the slots of a beacon are empty. A tower's
+parked arm needs joint angles, 3D projection and telescoping crops. There is no
+supported crane pose input yet. Keep `unsupported-crane-geometry` even if the
+base is visible. A primary overlay still needs the assigned recipe's primary
+color. Leave `recipeAssigned` unset when the recipe was never observed.
+
+Plants return `unsupported-growth-stage` and resources with fluid products
+return `unsupported-fluid-stage`. An animation step cannot establish growth or
+depletion. For a ghost, leave the artwork out until an isolated game capture
+verifies the treatment of shadows, working visuals, tint and blending. Do not
+recolor the built machine as a substitute.
 
 In a browser without a bundler, serve `machines/`, `images/layers.js` and
 `pipes/index.js` from the same folders as in this package.
@@ -220,8 +253,14 @@ Layers of a pipe end or cover have the `path` of their `connection`. The parts t
 An empty storage tank draws its window background behind the body, centered on
 `window_bounding_box` plus the sprite's shift. Its fluid and flow layers are excluded.
 Open ports alone say nothing about the contents. For filled or unobserved tanks the
-window and fluid layers remain `unsupported-fluid` gaps. Pump fluid animations and
-parts between two fusion reactors remain gaps. Heat pipe connections stay in `excluded`.
+window and fluid layers remain `unsupported-fluid` gaps. Pump fluid animations
+remain gaps. Heat pipe connections stay in `excluded`.
+
+An idle fusion reactor has separate neighbor links. Report every fluid port as
+`"open"` and set `fusionDisconnected: true` only when both observations are
+confirmed. The selector uses the direction table and each link's category to
+place the disconnected coolant and plasma sockets. Fluid ports alone cannot
+establish this state. Connected or unknown links remain `unsupported-connection`.
 Pictures of a pipe itself come from `pipePicture`.
 
 ### Draw several entities

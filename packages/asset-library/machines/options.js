@@ -11,11 +11,14 @@ export const drawing = {
 };
 const machine = {
   ...drawing,
-  direction: [value => [0, 4, 8, 12].includes(value), "invalid-direction"],
+  direction: [value => natural(value) && value < 16 && value % 2 === 0, "invalid-direction"],
   frame: [natural, "invalid-frame"],
   waypoint: [natural, "invalid-waypoint"],
   state: [value => typeof value === "string", "invalid-state"],
   active: [flag, "invalid-flag"],
+  ghost: [flag, "invalid-flag"],
+  fusionDisconnected: [flag, "invalid-flag"],
+  resourceTarget: [value => ["absent", "inapplicable", "present"].includes(value), "invalid-resource-target"],
   recipeAssigned: [flag, "invalid-flag"],
   fluidEmpty: [flag, "invalid-flag"],
   wet: [flag, "invalid-flag"],

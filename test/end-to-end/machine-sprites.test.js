@@ -48,6 +48,26 @@ test("a released client gets the reactor and collector in machine drawing order 
   }
 });
 
+test("folded sprites include diagonals, and a missing diagonal alone blocks family readiness", async t => {
+  const type = "ammo-turret", name = "test";
+  const headings = ["north", "north_east", "east", "south_east", "south", "south_west", "west", "north_west"];
+  const folded_animation = Object.fromEntries(headings.map(side => [side, side === "south_west" ? {...body, filename: missing} : lower]));
+  const turret = {graphics_set: {base_visualisation: {animation: body}}, folded_animation};
+  const {snapshot, service} = await setup(t, {[type]: {[name]: turret}});
+  const [ne, sw] = await snapshot.batch([sprite(type, name, {direction: "northeast"}), sprite(type, name, {direction: 10})]);
+  assert.deepEqual(ne.gaps, []);
+  assert.deepEqual(await reds(ne), [80, 10]);
+  assert.deepEqual(sw.gaps.map(g => g.path), [missing]);
+  const [pose, ghost] = await snapshot.getMachines([{type, name, options: {direction: 2}}, {type, name, options: {ghost: true}}]);
+  assert.deepEqual(pose.layers.map(l => l.path), ["graphics_set.base_visualisation.animation", "folded_animation.north_east"]);
+  assert.deepEqual(ghost.gaps, [{path: "ghost", reason: "unsupported-ghost"}]);
+  assert.deepEqual(ghost.layers, []);
+  await service.declare("renderer", {required: [sprite(type, name)]});
+  const status = await service.status("default");
+  assert.equal(status.ready, false);
+  assert.deepEqual(status.gaps.flatMap(g => g.missing.map(m => m.path)), [missing]);
+});
+
 test("sprite steps use each layer's own cycle, sequence and playback direction", async t => {
   const machine = assembler({layers: [
     {...cycle, run_mode: "backward"}, {...cycle, frame_sequence: [2, 2, 1], repeat_count: 2}, lower,

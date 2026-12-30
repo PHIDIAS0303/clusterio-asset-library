@@ -32,7 +32,7 @@ function machine(type, side) {
       {animation: art("activity")}, {always_draw: true, fog_mask: {}, animation: art("fog-mask")},
       {always_draw: true, enabled_by_name: true, name: "outlet", animation: art("named-visual")},
       {always_draw: true, draw_in_states: ["other"], animation: art("state")},
-      {always_draw: true, mining_drill_scorch_mark: true, animation: art("ground-effect")},
+      {always_draw: true, mining_drill_scorch_mark: true, animation: art(type === "assembling-machine" ? "body" : "ground-effect")},
       {always_draw: true, animated_shift: true, enabled_in_animated_shift_during_waypoint_stop: false, animation: art("transition")}],
     states: [{name: "first"}, {name: "other"}]};
   const box = {pipe_covers: each(() => art("connections")), pipe_picture: art("connections")};
@@ -76,7 +76,7 @@ function machine(type, side) {
       door_front_frozen: art("frozen"), base_frozen: art("frozen"), base_front_frozen: art("frozen"), graphics_set: set};
     case "agricultural-tower": return {...entity, graphics_set: set,
       crane: {parts: [{rotated_sprite: art("unsupported-crane-geometry")}]}};
-    default: return {...entity, fluid_boxes: [box], integration_patch: art("ground-effect"), graphics_set: set,
+    default: return {...entity, fluid_boxes: [box], integration_patch: art(type === "mining-drill" ? "body" : "ground-effect"), graphics_set: set,
       graphics_set_flipped: {animation: art("orientation")}, wet_mining_graphics_set: {animation: art("orientation")}};
   }
 }
@@ -164,6 +164,8 @@ const reasons = {
   "light-source": drawn({light: {picture: sprite()}}),
   modules: beacon({slots: [[{pictures: sprite()}]]}), "named-visual": drawn({enabled_by_name: true, name: "x"}), night: silo({base_night_sprite: sprite()}),
   "no-recipe": [...drawn({apply_recipe_tint: "primary"}), {recipeAssigned: false}],
+  "no-resource": [...drawn({apply_tint: "resource-color"}), {resourceTarget: "absent"}],
+  "inapplicable-resource": [...drawn({apply_tint: "resource-color"}), {resourceTarget: "inapplicable"}],
   orientation: [{graphics_set_flipped: {animation: sprite()}}], reflection: [{water_reflection: sprite()}],
   state: set({states: [{name: "x"}, {name: "y"}], working_visualisations: [{always_draw: true, draw_in_states: ["y"], animation: sprite()}]}),
   transition: drawn({animated_shift: true, enabled_in_animated_shift_during_waypoint_stop: false}),
@@ -175,6 +177,10 @@ const reasons = {
   "invalid-connection": joined({direction: 2, position: [0, 0]}), "invalid-connections": [{}, {connections: {"fluid_box.pipe_connections[0]": "closed"}}],
   "missing-connection": [{}, {connections: {"fluid_box.pipe_connections[0]": "open"}}], "unknown-connection": joined({direction: 0, position: [0, 0]}),
   "unsupported-connection": joined({connection_type: "linked", linked_connection_id: 1}),
+  "invalid-resource-target": [{}, {resourceTarget: false}],
+  "unsupported-ghost": [{}, {ghost: true}],
+  "unsupported-growth-stage": [{type: "plant"}],
+  "unsupported-fluid-stage": [{type: "resource", minable: {results: [{type: "fluid"}]}}],
   "unsupported-fluid": [{type: "storage-tank", pictures: {picture: sprite(), window_background: sprite()}}, {connections: {}}], "invalid-direction": [{}, {direction: 2}],
   "invalid-door": silo({robot_door: 1}), "invalid-flag": [{}, {wet: 1}], "invalid-frame": [{}, {frame: -1}], "invalid-options": [{}, null], "invalid-geometry": body({width: 9}),
   "invalid-order": drawn({secondary_draw_order: 0.5}), "invalid-origin": body({x: -8}), "invalid-pixels-per-tile": [{}, {pixelsPerTile: 0}],

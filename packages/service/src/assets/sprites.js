@@ -1,5 +1,5 @@
 import {isDeepStrictEqual} from "node:util";
-import {machinePicture} from "@solarcloud7/clusterio-asset-library/machines";
+import {machineDirections, machinePicture} from "@solarcloud7/clusterio-asset-library/machines";
 import {color, layerRole, sheetCell, sheetOf} from "@solarcloud7/clusterio-asset-library/offline";
 import {check} from "../storage/store.js";
 
@@ -127,7 +127,7 @@ function machineLayers(prototype, type, state, layer, gap) {
 function* machineStates(prototype, type) {
   const seen = [];
   let count = 0;
-  for (const direction of [0, 4, 8, 12]) {
+  for (const direction of machineDirections(prototype.type === undefined ? {...prototype, type} : prototype)) {
     const {layers, gaps} = machineForType(prototype, type, {direction});
     // Layer paths distinguish directional animations even when they start on the same cell.
     const view = {layers, gaps};

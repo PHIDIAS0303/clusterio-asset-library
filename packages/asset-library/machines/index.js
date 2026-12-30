@@ -3,6 +3,7 @@ import {extras} from "./extras.js";
 import {direct} from "./direct.js";
 import {special} from "./special.js";
 import {assemblies} from "./assemblies.js";
+import {disconnectedReactor, foldedDirections, foldedTurret, headings, machineDirections} from "./idle.js";
 import {connections} from "./connections.js";
 import {fluids} from "./fluids.js";
 import {fourWay} from "./fourway.js";
@@ -17,10 +18,10 @@ export {pictureBounds} from "../images/layers.js";
 export {drawingOrder, renderLayers} from "./order.js";
 export {applyTints, recipeTints} from "./tints.js";
 export {connectionStates} from "./connections.js";
+export {machineDirections} from "./idle.js";
 export {exclusionReasons, gapReasons} from "./reasons.js";
 
 const sides = ["north", "east", "south", "west"];
-const compass = [...sides, "north_east", "south_east", "south_west", "north_west"];
 const record = value => value !== null && typeof value === "object" && !Array.isArray(value);
 const pair = v => Array.isArray(v) ? v : [v?.x, v?.y];
 const zero = [0, 0];
@@ -62,6 +63,16 @@ export function machinePicture(prototype, options = {}) {
     };
   }
   const gap = once(gaps), exclude = once(excluded);
+  const directions = machineDirections(prototype);
+  if (!directions.includes(direction)) gap("direction", "invalid-direction");
+  if (options.ghost || prototype?.type === "entity-ghost") gap("ghost", "unsupported-ghost");
+  if (prototype?.type === "plant") gap("growth_variations", "unsupported-growth-stage");
+  if (prototype?.type === "resource" && Array.isArray(prototype.minable?.results) &&
+      prototype.minable.results.some(item => item?.type === "fluid")) gap("stages", "unsupported-fluid-stage");
+  if (options.fusionDisconnected !== undefined && (!asked || prototype?.type !== "fusion-reactor")) {
+    gap("fusionDisconnected", "invalid-connections");
+  }
+  if (gaps.length) return result();
   const upright = options.wet ? "wet_mining_graphics_set" : "graphics_set";
   // Factorio mirrors the connections of a machine that has no flipped set, but not its picture.
   const root = upright + (options.flipped && !(asked && !present(prototype ?? {}, upright + "_flipped")) ? "_flipped" : "");
@@ -70,7 +81,7 @@ export function machinePicture(prototype, options = {}) {
     gap(root, "missing-graphics");
     return result();
   }
-  const side = sides[direction / 4];
+  const side = headings[direction / 2];
   const set = graphics ?? {};
   // Only the graphics sets of fusion machines have a render layer of their own.
   const renderLayer = (/^fusion-(generator|reactor)$/.test(prototype.type) ? set.render_layer : undefined) ?? "object";
@@ -86,6 +97,10 @@ export function machinePicture(prototype, options = {}) {
   function place(sprite, path, context) {
     const role = context.role ?? layerRole(sprite), blend = sprite.blend_mode ?? "normal";
     if (!roles.includes(role)) return exclude(path, role);
+    // The circular charge effect is inactive on a parked, uncharged turret.
+    if (context.uncharged && role === "glow" && blend === "additive" && sprite.apply_special_effect === true) {
+      return exclude(path, "activity");
+    }
     if (specialEffect(sprite, role)) return gap(path, "unsupported-effect");
     if (!renderLayers.includes(context.renderLayer)) return gap(path, "unsupported-render-layer");
     if (!Number.isSafeInteger(context.order)) return gap(path, "invalid-order");
@@ -128,7 +143,7 @@ export function machinePicture(prototype, options = {}) {
       return;
     }
     if (!record(node)) return gap(path, "unsupported-layer");
-    const directional = compass.some(k => present(node, k));
+    const directional = headings.some(k => present(node, k));
     if (present(node, "layers") && !directional) {
       // Factorio reads nothing else beside `layers`, and the first layer sets the pace for all of them.
       for (const [key, value] of Object.entries(node)) if (key !== "layers" && hasArt(value)) exclude(path + "." + key, "ignored");
@@ -144,8 +159,8 @@ export function machinePicture(prototype, options = {}) {
     }
     if (directional) {
       // Animation4Way defaults to north. Sprite4Way needs every side, and a visual's *_animation fields are independent.
-      const key = present(node, side) || context.pick === still ? side : "north";
-      for (const other of compass) if (other !== key && present(node, other)) exclude(path + "." + other, "direction");
+      const key = present(node, side) || context.pick === still || context.exactDirection ? side : "north";
+      for (const other of headings) if (other !== key && present(node, other)) exclude(path + "." + other, "direction");
       if (!present(node, key)) return gap(path, "missing-direction");
       return visit(node[key], path + "." + key, context);
     }
@@ -163,8 +178,13 @@ export function machinePicture(prototype, options = {}) {
     if (!record(v)) return gap(path, "unsupported-visual");
     if (v.always_draw !== true) return exclude(path, "activity");
     if (options.recipeAssigned === false && recipeTints.includes(v.apply_recipe_tint)) return exclude(path, "no-recipe");
+    if (v.apply_tint === "resource-color" && [undefined, "none"].includes(v.apply_recipe_tint)) {
+      if (options.resourceTarget === "absent") return exclude(path, "no-resource");
+      if (options.resourceTarget === "inapplicable") return exclude(path, "inapplicable-resource");
+    }
     if (v.fog_mask || v[side + "_fog_mask"]) return exclude(path, "fog-mask");
-    if (v.mining_drill_scorch_mark) return exclude(path, "ground-effect");
+    // An assembler can reuse a drill visual. Its always-drawn mark stays on the machine.
+    if (v.mining_drill_scorch_mark && prototype.type !== "assembling-machine") return exclude(path, "ground-effect");
     if (v.enabled_by_name) {
       if (typeof v.name !== "string" || !v.name) return gap(path, "unsupported-visual");
       if (!options.enabledVisuals?.includes(v.name) && !joins.visuals.has(v.name)) return exclude(path, "named-visual");
@@ -229,8 +249,14 @@ export function machinePicture(prototype, options = {}) {
   direct(selection);
   special(selection);
   assemblies(selection);
+  const folded = directions === foldedDirections;
+  if (folded) foldedTurret(selection);
   for (const key of parts) {
+    if (folded && key === "base_visualisation") continue;
     if (present(set, key)) visit(set[key], root + "." + key, key === "structure" ? {...base, pick: still} : base);
+  }
+  if (asked && prototype.type === "fusion-reactor" && (options.fusionDisconnected || present(set, "connections_graphics"))) {
+    disconnectedReactor(selection, joins.found);
   }
   animations(set, root + ".", "idle_animation", "animation");
   if (present(set, "working_visualisations")) {
