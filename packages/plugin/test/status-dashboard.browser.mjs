@@ -233,6 +233,18 @@ test("artwork is chosen, downloaded, exported and viewed from one table", {timeo
     await screenshot("instances");
   });
 
+  await t.test("the page shows the active and queued checks and keeps earlier artwork available", async () => {
+    await show(done({clients: [
+      client({verification: "checking", version: "2.1.25", startup: "active"}),
+      client({verification: "checking", version: "2.0.76", startup: "queued", id: "old"}),
+    ]}), "Checking Factorio 2.1.25");
+    await row("Beta").getByText("Queued for verification").waitFor();
+    assert.ok(await button("View artwork for Alpha").isEnabled());
+    assert.ok(await button("Export artwork for Beta").isEnabled());
+    await show(done(), "Exported");
+    await row("Alpha").getByRole("img", {name: "Factorio 2.1.25 is installed"}).waitFor();
+  });
+
   await t.test("a missing version is downloaded beside its selector, then turns into a green check", async () => {
     const beta = row("Beta");
     answer = {error: "The Asset Library couldn't start the download."};

@@ -36,7 +36,9 @@ export function dashboard(state, registry, applicationsFor, scope, downloads) {
     const manifest = installation ?? spec.installation;
     const candidates = clients.filter(c => c.version === spec.game && c.verification === "verified"
       && (!manifest || c.manifest === manifest) && (!spec.build || c.build === "unknown" || c.build === spec.build));
-    const client = new Set(candidates.map(c => c.manifest)).size === 1 ? candidates[0] : undefined;
+    const checking = clients.find(c => c.version === spec.game && c.verification === "checking" && c.startup
+      && (!manifest || c.manifest === manifest));
+    const client = new Set(candidates.map(c => c.manifest)).size === 1 ? candidates[0] : checking;
     let reason = null;
     if (client) client.selections.push(selection);
     else {
@@ -57,6 +59,7 @@ export function dashboard(state, registry, applicationsFor, scope, downloads) {
       .map(({name, version}) => ({name, version}));
     let phase = saved?.phase ?? "checking";
     if (!client) phase = "waiting_for_client";
+    else if (client.startup) phase = "checking";
     else if (missingMods.length) {
       phase = "waiting_for_mods";
       reason = "Waiting for " + missingMods.length + " mod archive(s).";

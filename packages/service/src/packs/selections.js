@@ -139,7 +139,7 @@ export async function selections(store, sources, definitions, assets, downloads,
       const snapshot = state;
       const value = pointer(name);
       if (!value.revision) return {...value, ready: false, gaps: []};
-      await sources.registry.recover(get(name)?.installation);
+      await sources.registry.recover(get(name)?.installation, {readOnly: true});
       const applications = applicationsFor(name);
       const needsDefinitions = Object.values(applications).some(app =>
         app.required.some(q => q.kind !== "original") || app.optional.some(q => q.kind !== "original"));
@@ -181,7 +181,6 @@ export async function selections(store, sources, definitions, assets, downloads,
       let retained;
       const attempt = {};
       try {
-        await sources.registry.look(spec.game);
         retained = await inventory(sources, spec);
         if (retained.missing.length) {
           await publish({phase: "acquiring", missing: retained.missing, error: undefined});

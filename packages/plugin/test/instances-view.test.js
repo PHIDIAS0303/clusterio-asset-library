@@ -17,6 +17,20 @@ test("versions list what is installed and what can be downloaded, newest first",
     ["2.1.26", "2.1.25 installed", "2.1.9", "2.0.76"]);
 });
 
+test("startup lists local versions offline, keeps earlier artwork viewable and accepts queued exports", () => {
+  const rows = status({clients: ["active", "queued"].map((startup, i) =>
+    client({verification: "checking", startup, version: "2.1." + (25 - i)})),
+  exports: [{version: "2.1.24", packId: 1, state: "ready", exportedAt: now.toISOString()}]});
+  for (const available of [[], releases]) {
+    assert.deepEqual(versions(rows, available).filter(o => ["2.1.24", "2.1.25"].includes(o.value))
+      .map(o => [o.value, o.installed]), [["2.1.25", false], ["2.1.24", false]]);
+  }
+  assert.equal(versionState("2.1.25", rows).label, "Checking the installed files");
+  assert.equal(versionState("2.1.24", rows).label, "Queued for verification");
+  const state = exportState({version: "2.1.24", packId: 1}, rows, now);
+  assert.deepEqual([state.ready, state.viewable], [true, true]);
+});
+
 test("the button beside a version is a check, progress, a download or a reason", () => {
   const state = (change, version = "2.1.26") => versionState(version, status({clients: [installed], downloads: downloads(), ...change}));
   assert.deepEqual(state({}, "2.1.25"), {state: "installed"});

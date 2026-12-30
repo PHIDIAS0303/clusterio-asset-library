@@ -4,12 +4,37 @@ import {rm} from "node:fs/promises";
 import {join} from "node:path";
 import test from "node:test";
 import {PNG} from "pngjs";
-import {archive, mod} from "../../../test/fixtures/installation.mjs";
+import {ModPack} from "@clusterio/lib";
+import {archive, base, game, image, mod} from "../../../test/fixtures/installation.mjs";
+import {saved, within} from "../../../test/fixtures/client-checks.mjs";
 import {attachArtwork} from "../controller/artwork.js";
 import {failureLog} from "../controller/failures.js";
 import {ArtworkRequest, LibraryStatusRequest} from "../index.js";
 import {artworkClient} from "../web/artwork.js";
 import {artworkFixture, icon, recorder} from "./artwork-fixture.mjs";
+
+test("the page and another plugin get the saved export while the controller's library checks a mount", async t => {
+  const f = await saved(t), gate = f.stall();
+  const pack = Object.assign(new ModPack(), {id: 1, name: "Default", factorioVersion: game});
+  pack.mods.set("base", {...base, enabled: true});
+  const {status, provider, control, service} = await within(artworkFixture(t, {
+    library: f.options, modPacks: new Map([[1, pack]]), fields: {"controller.default_mod_pack_id": 1},
+  }));
+  await gate.at(0);
+  await t.waitFor(() => assert.equal(provider.catalog(1)?.revision, f.revision), {timeout: 2000});
+  const dashboard = await within(status());
+  assert.equal(dashboard.clients[0].startup, "active");
+  assert.equal(dashboard.exports[0].state, "ready");
+  const client = artworkClient(control), id = dashboard.clients[0].manifest;
+  const {files: [file]} = await within(client.listArtwork(id, {search: "unused"}));
+  assert.deepEqual(Buffer.from((await within(client.getSourceOriginal(id, file))).bytes), image([33]));
+  const snapshot = await within(provider.openSnapshot(provider.catalog(1)));
+  const picture = await within(snapshot.getIcon({type: "item", name: "iron"}));
+  assert.deepEqual(await within(picture.toPNG()), image([33]));
+  assert.equal(service.dashboard().clients[0].startup, "active");
+  await gate.release(0);
+  await t.waitFor(() => assert.equal(service.dashboard().clients[0].verification, "verified"));
+});
 
 test("the dashboard bridge fetches original chunks once through a control link with no default", async t => {
   const {control, service, http, directory, fields, hooks} = await artworkFixture(t);

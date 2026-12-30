@@ -578,6 +578,7 @@
         "platform": {"type": "string"}, "arch": {"type": "string"},
         "bundled": {"type": "array", "items": {"type": "object", "required": ["name", "version"]}},
         "verification": {"enum": ["checking", "verified", "missing", "rejected", "changed"]},
+        "startup": {"enum": ["queued", "active"]},
         "verifiedAt": {"$ref": "#/definitions/optionalTime"},
         "reason": {"type": ["string", "null"]}, "location": {"type": ["string", "null"]},
         "selections": {"$ref": "#/definitions/names"}

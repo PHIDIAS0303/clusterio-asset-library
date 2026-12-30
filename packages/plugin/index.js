@@ -102,6 +102,7 @@ const client = object({
   id: text, manifest: maybe(digest), version: text, build, edition: choice("full", "steam", "headless", "unknown"),
   platform: text, arch: text, bundled: Type.Array(component),
   verification: choice("checking", "verified", "missing", "rejected", "changed"),
+  startup: Type.Optional(choice("queued", "active")),
   verifiedAt: maybe(text), reason: maybe(text), selections: Type.Array(text), location: Type.Optional(maybe(text)),
 });
 const edition = choice("expansion", "alpha");

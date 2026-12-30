@@ -56,6 +56,8 @@ A reader can list assignments, inspect status and read revision assets. An appli
 
 An error the service doesn't know is always a fault, never a refused request. The log names the cause without tokens, addresses or folders, and repeats the same fault at most once a minute.
 
+On the dashboard, a mounted client undergoing startup verification keeps `verification: "checking"`. The optional `startup` field distinguishes `"queued"` from `"active"`. These clients can supply individually verified files for previous exports. Only a `"verified"` client can run an export. A retry after a read error can also be `"checking"`, with a reason and no `startup` field.
+
 ## Changes
 
 `GET events` answers with server-sent events (`text/event-stream`) over one open connection. Each message is one line of JSON after `data: `, in the form `change`. It says which parts changed and never contains them. Read a changed part from its own route.

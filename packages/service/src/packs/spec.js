@@ -31,6 +31,7 @@ export function parseSpec(input) {
 // A selection can be pending while the controller supplies missing archives.
 // A pinned revision records the concrete retained manifests, never mutable defaults.
 export async function inventory(sources, spec) {
+  const checked = await sources.registry.look(spec.game, spec.installation);
   const game = await sources.installation(spec.game, spec.installation);
   const missing = [];
   if (!game) missing.push({kind: "installation", game: spec.game});
@@ -44,5 +45,5 @@ export async function inventory(sources, spec) {
     if (source) mods.push(source);
     else missing.push({kind: "archive", ...pin});
   }
-  return {game, mods, missing};
+  return {game, mods, missing, checked};
 }

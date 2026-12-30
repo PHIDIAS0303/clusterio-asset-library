@@ -106,6 +106,14 @@ export function stamp(info) {
   return [info.dev, info.ino, info.size, info.mtimeNs, info.ctimeNs].join(":");
 }
 
+export async function verifiedBytes(file, entry) {
+  const info = await lstat(file);
+  check(info.isFile() && info.size === entry.size, "Invalid original object");
+  const bytes = await readFile(file);
+  check(bytes.length === entry.size && digest(bytes) === entry.sha256, "Damaged original object");
+  return bytes;
+}
+
 export async function openStore(directory) {
   check(typeof directory === "string" && directory.trim(), "Storage directory required");
   await mkdir(resolve(directory), {recursive: true, mode: 0o700});
@@ -212,11 +220,8 @@ export async function openStore(directory) {
   const locate = async entry => external.has(entry) ? external.get(entry)() : path(entry.sha256);
 
   async function read(entry, limit = maxTexture) {
-    const file = await locate(entry);
-    const info = await lstat(file);
-    check(info.isFile() && info.size === entry.size && info.size <= limit, "Invalid original object");
-    const bytes = await readFile(file);
-    check(digest(bytes) === entry.sha256, "Damaged original object");
+    check(entry.size <= limit, "Oversized original object");
+    const bytes = external.has(entry) ? await external.get(entry)(true) : await verifiedBytes(path(entry.sha256), entry);
     stats.sourceReads++;
     count("reads");
     return bytes;

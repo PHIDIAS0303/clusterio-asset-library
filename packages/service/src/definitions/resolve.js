@@ -23,7 +23,7 @@ export function definitions(store, sources, {run, timeoutMs} = {}) {
   const pending = new Map(), recent = new Map();
   const file = revision => join(store.root, "revisions", revision + ".json");
 
-  async function resolve(spec, {game, mods}, attempt = {}, cacheOnly = false) {
+  async function resolve(spec, {game, mods, checked}, attempt = {}, cacheOnly = false) {
     const enabled = spec.mods.map(({name, version}) => ({name, version}));
     const settings = spec.settings ? Buffer.from(spec.settings, "base64") : undefined;
     const pins = {installation: game.id, mods: mods.map(mod => mod.id), enabled, settings: spec.settings};
@@ -42,7 +42,7 @@ export function definitions(store, sources, {run, timeoutMs} = {}) {
         const manifest = [...new Set([...game.builtins, ...names])].map(name => ({name, enabled: names.has(name)}));
         const request = {inputs, inputKey, cacheOnly, defines, manifest, schedule, requireFull: true, privateHome: game.external,
           measured: ms => { attempt.runMs = ms; }, prepare: async dir => {
-          const paths = await materializer.prepare(game, mods, dir);
+          const paths = await materializer.prepare(game, mods, dir, checked);
           stats.runs++;
           count("definitionRuns");
           return paths;

@@ -1,19 +1,21 @@
 import {createHash} from "node:crypto";
 import {lstat, readFile, readdir, realpath} from "node:fs/promises";
 import {basename, join, resolve} from "node:path";
+import {addAbortSignal} from "node:stream";
 import {setTimeout as wait} from "node:timers/promises";
 import {isDeepStrictEqual} from "node:util";
 import {accept, describe, passing} from "../refusal.js";
-import {check, digest, identity, maxTexture, readRecord, skip, stamp, writeRecord} from "../storage/store.js";
+import {check, digest, identity, maxTexture, readRecord, skip, stamp, verifiedBytes, writeRecord} from "../storage/store.js";
 import {exact, program} from "./paths.js";
+import {startupChecks} from "./startup.js";
 import {forEachLimit, limitConcurrency, once} from "../concurrency.js";
 
 // This batch has no staging files. Only the immutable manifest is published.
 // The operator must exclude writers while the client is verified and running.
-function mountedBatch(directory, commit, previous) {
+function mountedBatch(directory, commit, previous, signal) {
   const marks = new Map();
   return {
-    external: true, stampsOnly: !!previous, marks, commit,
+    external: true, stampsOnly: !!previous, marks, commit, signal,
     async receive(stream, {limit, png, path, before}) {
       const mark = stamp(before);
       marks.set(path, mark);
@@ -24,7 +26,7 @@ function mountedBatch(directory, commit, previous) {
       }
       const sha = createHash("sha256"), chunks = [];
       let size = 0;
-      for await (const chunk of stream) {
+      for await (const chunk of signal ? addAbortSignal(signal, stream) : stream) {
         size += chunk.length;
         check(size <= limit, "Client file exceeds size limit");
         sha.update(chunk);
@@ -54,6 +56,15 @@ const longestWaitMs = error => (passing(error) ? 5 : 30) * minute;
 const refusedMs = 24 * 60 * minute;
 
 const unknown = {edition: "unknown", build: "unknown"};
+async function versionOf(directory) {
+  check(await realpath(directory) === directory, "Linked client directory");
+  const metadata = join(directory, "data", "base", "info.json");
+  check(await realpath(metadata) === metadata && (await lstat(metadata)).size <= 1024 ** 2, "Invalid client");
+  const game = JSON.parse((await readFile(metadata, "utf8")).replace(/^\uFEFF/, "")).version;
+  check(exact(game), "Invalid version");
+  return game;
+}
+
 function summary(id, game, source) {
   return {id, manifest: source?.id ?? null, version: game, location: null, ...unknown,
     platform: source?.platform ?? process.platform, arch: source?.arch ?? process.arch,
@@ -71,6 +82,10 @@ export function clients(store, {clientRoot, immutableClients = false, settleMs =
   const registry = join(store.root, "clients.json");
   const list = () => [...records.values()];
   const find = id => list().find(row => row.manifest === id && row.verification === "verified");
+  const checking = id => list().find(row => row.manifest === id && row.startup && row.verification === "checking");
+  const readable = id => find(id) ?? checking(id);
+  const startup = startupChecks(rereading, (name, signal) =>
+    examine(resolve(clientRoot), name, {signal}), saveList, tell, log);
 
   // Tell the listeners if a client is different since the last time. Call it after every change of a row.
   let told = [];
@@ -113,10 +128,21 @@ export function clients(store, {clientRoot, immutableClients = false, settleMs =
       if (error.code !== "ENOENT") throw error;
       return [];
     });
-    for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
-      if (entry.isDirectory() && !entry.name.startsWith(".")) await examine(root, entry.name);
+    const folders = entries.filter(entry => entry.isDirectory() && !entry.name.startsWith("."))
+      .sort((a, b) => a.name.localeCompare(b.name));
+    for (const {name} of folders) {
+      const id = identity(["client", name]);
+      const row = records.get(id) ?? summary(id, "unknown");
+      row.location = join(root, name);
+      records.set(id, row);
+      startup.enqueue(name, row);
     }
-    await save();
+    // A newly mounted folder can have any name. Saved versions need no client file reads here.
+    await forEachLimit(folders, 4, async ({name}) => {
+      const row = records.get(identity(["client", name]));
+      if (!exact(row.version)) row.version = await versionOf(row.location).catch(() => "unknown");
+    });
+    tell();
   }
 
   // Serialize replacements of clients.json. A selection can see a new client during
@@ -126,7 +152,7 @@ export function clients(store, {clientRoot, immutableClients = false, settleMs =
   const save = () => writeList(async () => {
     unsaved = false;
     try {
-      await writeRecord(registry, list().filter(row => row.id !== row.manifest));
+      await writeRecord(registry, list().filter(row => row.id !== row.manifest).map(({startup, ...row}) => row));
     } catch (error) {
       unsaved = true;
       savedAt = Date.now();
@@ -139,7 +165,7 @@ export function clients(store, {clientRoot, immutableClients = false, settleMs =
     await save().catch(error => { if (!again) log("The file clients.json couldn't be saved. " + describe(error)); });
   }
 
-  async function examine(root, name, {fresh = false, mark} = {}) {
+  async function examine(root, name, {fresh = false, mark, signal} = {}) {
     const directory = join(root, name);
     const id = identity(["client", name]);
     const prior = fresh ? undefined : records.get(id);
@@ -148,15 +174,13 @@ export function clients(store, {clientRoot, immutableClients = false, settleMs =
     records.set(id, row);
     tell();
     try {
-      check(await realpath(directory) === directory, "Linked client directory");
-      const metadata = join(directory, "data", "base", "info.json");
-      check(await realpath(metadata) === metadata && (await lstat(metadata)).size <= 1024 ** 2, "Invalid client");
-      const game = JSON.parse((await readFile(metadata, "utf8")).replace(/^\uFEFF/, "")).version;
-      check(exact(game), "Invalid version");
+      const game = await versionOf(directory);
       if (!prior?.manifest) row.version = game;
-      const batch = mountedBatch(directory, publish);
+      const batch = mountedBatch(directory, publish, undefined, signal);
       const result = await scan({directory, game, expected: prior?.manifest ?? undefined}, batch);
       const source = await load(result.id);
+      // A read can have detected damage after the scan passed that file.
+      if (signal && (signal.aborted || row.verification === "changed")) return row;
       locations.set(result.id, {directory, marks: batch.marks});
       const {build, edition} = row;
       row = registered(source, id);
@@ -165,7 +189,9 @@ export function clients(store, {clientRoot, immutableClients = false, settleMs =
       failures.delete(name);
       complaints.delete(source.id);
     } catch (error) {
+      if (signal?.aborted) return row;
       await remember(name, error, mark);
+      if (signal && row.verification === "changed") return row;
       if (differs(error)) {
         row.verification = row.manifest ? "changed" : "rejected";
         row.reason = error.message.startsWith("Missing base graphics") ? error.message :
@@ -246,21 +272,34 @@ export function clients(store, {clientRoot, immutableClients = false, settleMs =
   }
 
   // When this version isn't here, look for clients that another program installed or repaired since the last look.
-  async function look(version) {
+  async function look(version, pin) {
     if (unsaved && Date.now() - savedAt >= recheckMs) await saveList();
+    startup.signal.throwIfAborted();
+    // Unpinned requests must still detect two builds of the same version.
+    const jobs = list().filter(row => row.startup && row.version === version && (!pin || !row.manifest || row.manifest === pin));
+    if (jobs.length) {
+      const names = jobs.map(row => basename(row.location));
+      for (const name of names) startup.promote(name);
+      await Promise.all(names.map(name => rereading.get(name)));
+      startup.signal.throwIfAborted();
+      return new Set(jobs.map(row => records.get(row.id).manifest));
+    }
     if (!clientRoot || list().some(row => row.version === version && row.verification === "verified")) return;
     for (const entry of await readdir(resolve(clientRoot), {withFileTypes: true}).catch(() => [])) {
       const {name} = entry;
-      if (!entry.isDirectory() || name.startsWith(".") || records.get(identity(["client", name]))?.verification === "verified") continue;
+      const row = records.get(identity(["client", name]));
+      if (!entry.isDirectory() || name.startsWith(".") || row?.verification === "verified" || row?.startup) continue;
       await reread(name);
     }
   }
 
   // The files of a marked client can be right again.
-  async function recover(id) {
+  async function recover(id, {readOnly = false} = {}) {
     if (unsaved && Date.now() - savedAt >= recheckMs) await saveList();
     if (!clientRoot || find(id)) return find(id);
+    if (readOnly && list().some(row => row.manifest === id && row.startup)) return;
     for (const row of list().filter(row => row.manifest === id && row.location)) {
+      startup.promote(basename(row.location));
       await reread(basename(row.location));
     }
     return find(id);
@@ -270,10 +309,12 @@ export function clients(store, {clientRoot, immutableClients = false, settleMs =
   // which can have been another edition.
   async function install(name) {
     let row;
+    startup.promote(name);
     // Whoever hears of the new folder can look at it at the same time. Its files are only read once, because that takes
     // long. A look that found something else compared the folder with what it held before.
     while (row?.verification !== "verified" && rereading.has(name)) {
       await rereading.get(name).catch(() => {});
+      startup.signal.throwIfAborted();
       row = records.get(identity(["client", name]));
     }
     if (row?.verification !== "verified") {
@@ -313,16 +354,22 @@ export function clients(store, {clientRoot, immutableClients = false, settleMs =
     tell();
   }
 
-  async function locate(id, entry) {
-    const {directory, marks} = await available(id);
+  async function locate(id, entry, read = false) {
+    // An early mismatch blocks further reads even if the scan is still running.
+    const row = !find(id) && list().find(item => item.manifest === id && item.startup);
+    if (row) check(row.verification === "checking", "Verified client file unavailable");
+    const {directory, marks} = row ? {directory: row.location} : await available(id);
     const path = join(directory, entry.path);
     try {
-      check(await realpath(path) === path && stamp(await lstat(path, {bigint: true})) === marks.get(entry.path),
-        "Client file changed");
+      check(await realpath(path) === path, "Linked client file");
+      // Before verification even a path-only lookup must prove the full content of this file.
+      if (marks) check(stamp(await lstat(path, {bigint: true})) === marks.get(entry.path), "Client file changed");
+      const bytes = read || !marks ? await verifiedBytes(path, entry) : undefined;
+      check(readable(id), "Client changed during read");
       works(id, path);
-      return path;
+      return read ? bytes : path;
     } catch (error) {
-      if (!differs(error)) {
+      if (!differs(error) && error.code !== "ELOOP") {
         // A passing error is only the answer to this request.
         if (!passing(error)) complain(id, error, path);
         throw error;
@@ -332,15 +379,17 @@ export function clients(store, {clientRoot, immutableClients = false, settleMs =
     }
   }
 
-  async function prepare(source) {
+  async function prepare(source, checked) {
     return once(pending, source.id, async () => {
       const {directory, marks} = await available(source.id), name = basename(directory);
       const unread = error => passing(error) ? error : new Error(unreadReason(error), {cause: error});
       if (failures.has(name) && hopeless(name, await markOf(name))) throw unread(failures.get(name).error);
       try {
-        const batch = mountedBatch(directory, identity, immutableClients ? {source, marks} : undefined);
+        // A caller that just joined a complete check still checks every path and stamp before launch.
+        const stampsOnly = immutableClients || checked?.has(source.id);
+        const batch = mountedBatch(directory, identity, stampsOnly ? {source, marks} : undefined);
         await scan({directory, game: source.game, expected: source.id, rechecking: true}, batch);
-        if (!immutableClients) {
+        if (!stampsOnly) {
           location(source.id).marks = batch.marks;
           find(source.id).verifiedAt = new Date().toISOString();
           tell();
@@ -370,5 +419,6 @@ export function clients(store, {clientRoot, immutableClients = false, settleMs =
   // can come back, for example after a passing error at the start.
   const replaced = (id, game) => !find(id) && list().some(row => row.version === game && row.verification === "verified")
     && !list().some(row => row.manifest === id && row.verification === "checking");
-  return {discover, look, recover, install, replaced, registered, choose, list, find, locate, prepare, confirm};
+  return {discover, start: startup.start, close: startup.close, look, recover, install, replaced, registered,
+    choose, list, find, readable, locate, prepare, confirm};
 }
