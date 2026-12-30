@@ -192,9 +192,15 @@ export async function kit() {
 }
 
 import type {LayerStyle} from "@solarcloud7/clusterio-asset-library/pipes";
-import {machinePicture, renderLayers, type ExclusionReason, type GapReason, type MachineOptions} from "@solarcloud7/clusterio-asset-library/machines";
+import {machineDirections, machinePicture, renderLayers, type ExclusionReason, type GapReason, type MachineOptions} from "@solarcloud7/clusterio-asset-library/machines";
 
 export function machine(prototype: Record<string, unknown>, options: MachineOptions = {flipped: false, enabledVisuals: []}) {
+  for (const direction of machineDirections(prototype)) machinePicture(prototype, {direction});
+  machinePicture(prototype, {direction: 2, ghost: true});
+  machinePicture(prototype, {connections: {}, fusionDisconnected: true});
+  machinePicture(prototype, {resourceTarget: "inapplicable"});
+  // @ts-expect-error Omit unknown targets instead of treating them as absent.
+  machinePicture(prototype, {resourceTarget: false});
   const {layers, gaps, excluded, bounds} = machinePicture(prototype, {...options, roles: ["body", "shadow"]});
   if (!bounds || gaps.length) return gaps;
   const reason: GapReason | ExclusionReason = excluded[0].reason;

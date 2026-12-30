@@ -3,17 +3,18 @@ import type {LayerRole, layerRoles, LayerStyle, Region} from "../pipes/index.js"
 /** Why a known part is not in the requested picture. A role means that `roles` didn't ask for it. */
 export const exclusionReasons: readonly [...typeof layerRoles, "activity", "connections", "direction", "fluid",
   "fog-mask", "frozen", "ground-effect", "icon", "ignored", "interface", "light-source", "modules", "named-visual",
-  "night", "no-recipe", "orientation", "reflection", "state", "transition", "variation", "water"];
+  "night", "no-recipe", "no-resource", "inapplicable-resource", "orientation", "reflection", "state", "transition", "variation", "water"];
 export type ExclusionReason = (typeof exclusionReasons)[number];
 
 /** Why a part that is or could be in the picture can't be selected. Later versions can add reasons, so treat an unknown one as a gap too. */
 export const gapReasons: readonly ["ambiguous-empty-style", "empty-layers", "invalid-animation", "invalid-connection",
   "invalid-connections", "invalid-crane", "invalid-direction", "invalid-door", "invalid-flag", "invalid-frame",
   "invalid-geometry", "invalid-options", "invalid-order", "invalid-origin", "invalid-pixels-per-tile",
-  "invalid-roles", "invalid-sequence", "invalid-state", "invalid-stripes", "invalid-tint", "invalid-transform",
+  "invalid-resource-target", "invalid-roles", "invalid-sequence", "invalid-state", "invalid-stripes", "invalid-tint", "invalid-transform",
   "invalid-visuals", "invalid-waypoint", "missing-body", "missing-connection", "missing-direction", "missing-file",
   "missing-graphics", "missing-prototype", "unknown-connection", "unknown-option", "unsupported-artwork", "unsupported-connection",
-  "unsupported-crane-geometry", "unsupported-effect", "unsupported-files", "unsupported-fluid", "unsupported-group",
+  "unsupported-crane-geometry", "unsupported-effect", "unsupported-files", "unsupported-fluid", "unsupported-fluid-stage",
+  "unsupported-ghost", "unsupported-group", "unsupported-growth-stage",
   "unsupported-layer", "unsupported-layout", "unsupported-render-layer", "unsupported-repeat", "unsupported-visual"];
 export type GapReason = (typeof gapReasons)[number];
 
@@ -78,7 +79,14 @@ export interface MachineConnection {
 }
 
 export interface MachineOptions {
-  direction?: 0 | 4 | 8 | 12;
+  /** Diagonals require a named eight-way folded turret. */
+  direction?: 0 | 2 | 4 | 6 | 8 | 10 | 12 | 14;
+  /** True returns unsupported-ghost with no layers until the game treatment is verified. */
+  ghost?: boolean;
+  /** With connections, true reports that the reactor has no neighbor links. */
+  fusionDisconnected?: boolean;
+  /** Omit when unknown. Present and unknown both retain the resource-color requirement. */
+  resourceTarget?: "present" | "absent" | "inapplicable";
   /** Defaults to 64, the size of most original pictures. */
   pixelsPerTile?: number;
   /** Steps since the start of the animation, from 0. Each layer starts over after its own `frames`. */
@@ -162,3 +170,5 @@ export interface MachinePicture {
 /** The space that these layers take. Use it after leaving out some of them. */
 export declare function pictureBounds(layers: readonly Pick<MachineLayer, "x" | "y" | "width" | "height">[]): MachinePicture["bounds"];
 export declare function machinePicture(prototype: Record<string, unknown>, options?: MachineOptions): MachinePicture;
+/** Directions to check for coverage. A missing pose in this list still produces a gap. */
+export declare function machineDirections(prototype: Record<string, unknown>): readonly NonNullable<MachineOptions["direction"]>[];

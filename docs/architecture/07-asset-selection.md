@@ -88,7 +88,7 @@ In the illustration the picture set contains separate shadow, body and light lay
 
 For a machine, the service takes the direction and frame from the request. Each selected layer follows its own playback cycle. The service checks each rectangle against its original PNG, then prepares the requested pixels through the same cache as other sprites. Changing the order, shift or playback sequence can reuse an identical crop and tint.
 
-A machine requirement without a state checks each distinct cardinal view through its longest animation cycle, up to 4,096 steps per prototype. Coverage checks the sources without preparing pixels. A missing file, invalid rectangle or selection gap makes required coverage incomplete. Known exclusions, such as inactive effects and unrequested connections, stay outside that check. The application owns runtime colors, connections and scene ordering.
+A machine requirement without a state checks each distinct view from `machineDirections` through its longest animation cycle, up to 4,096 steps per prototype. This includes all eight headings of a named eight-way folded turret. Coverage checks the sources without preparing pixels. A missing file, invalid rectangle or selection gap makes required coverage incomplete. Known exclusions, such as inactive effects and unrequested connections, stay outside that check. The application owns runtime colors, connections and scene ordering.
 
 ## An icon override
 
