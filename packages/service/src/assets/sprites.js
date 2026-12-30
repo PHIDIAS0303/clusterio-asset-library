@@ -1,3 +1,5 @@
+import {isDeepStrictEqual} from "node:util";
+import {machinePicture} from "@solarcloud7/clusterio-asset-library/machines";
 import {color, layerRole, sheetCell, sheetOf} from "@solarcloud7/clusterio-asset-library/offline";
 import {check} from "../storage/store.js";
 
@@ -101,6 +103,44 @@ function attachments(prototype, row, gap) {
   for (const role of missing) gap(role, undefined, "Unsupported declared part: " + role);
 }
 
+// Some machines define parts directly on the prototype, without a graphics set.
+const directMachines = new Set(["reactor", "lab", "generator", "boiler", "burner-generator",
+  "rocket-silo", "agricultural-tower", "beacon", "thruster"]);
+const isMachine = (prototype, type) => prototype.graphics_set !== undefined || directMachines.has(type);
+
+export function machineForType(prototype, type, options) {
+  return machinePicture(prototype.type === undefined ? {...prototype, type} : prototype, options);
+}
+
+function machineLayers(prototype, type, state, layer, gap) {
+  const picture = machineForType(prototype, type, {
+    direction: state.direction === undefined ? 0 : direction(state), frame: state.frame,
+  });
+  check(picture.layers.length <= 256, "Invalid sprite layer count");
+  for (const {role, filename, region, shift, scale, tint, blend, renderLayer} of picture.layers) {
+    try { layer(role, filename, {section: "body", region, shift, scale, tint, blend, renderLayer}); }
+    catch (error) { gap(role, filename, error.message); }
+  }
+  for (const {path, reason} of picture.gaps) gap("body", path, reason);
+}
+
+function* machineStates(prototype, type) {
+  const seen = [];
+  let count = 0;
+  for (const direction of [0, 4, 8, 12]) {
+    const {layers, gaps} = machineForType(prototype, type, {direction});
+    // Layer paths distinguish directional animations even when they start on the same cell.
+    const view = {layers, gaps};
+    if (seen.some(other => isDeepStrictEqual(other, view))) continue;
+    seen.push(view);
+    // Every layer loops independently. One pass through the longest visits every selected cell.
+    const frames = Math.max(1, ...layers.map(layer => layer.frames));
+    count += frames;
+    check(Number.isSafeInteger(count) && count <= 4096, "Unsupported animation range");
+    for (let frame = 0; frame < frames; frame++) yield {direction, frame};
+  }
+}
+
 // Interpret the effective prototype, independent of any map, scene or atlas.
 // A caller may omit an alignment only when it cannot change the selected frame.
 export function spriteLayers(prototype, state, layer, gap, type = prototype.type) {
@@ -146,8 +186,10 @@ export function spriteLayers(prototype, state, layer, gap, type = prototype.type
         column1: state.columns1?.[name]});
       else if (state.columns1) gap(name, undefined, "Missing rail sheet");
     }
+  } else if (isMachine(prototype, type)) {
+    return machineLayers(prototype, type, state, layer, gap);
   } else {
-    let source = prototype.picture ?? prototype.animation ?? prototype.graphics_set?.animation;
+    let source = prototype.picture ?? prototype.animation;
     if (source && compass.some(name => Object.hasOwn(source, name))) {
       source = own(source, compass[direction(state)]);
       check(source, "Unsupported sprite direction");
@@ -162,7 +204,7 @@ export function spriteLayers(prototype, state, layer, gap, type = prototype.type
 // A family with no state asks for coverage of the selectable states. Reduce
 // equal alignment rows before checking paths. Never synthesize live state
 // when serving an actual request.
-export function* coverageStates(prototype) {
+export function* coverageStates(prototype, type = prototype.type) {
   if (prototype.ground_picture_set || prototype.elevated_picture_set) {
     for (const elevation of ["ground", "elevated"]) {
       const set = prototype[elevation + "_picture_set"];
@@ -194,8 +236,10 @@ export function* coverageStates(prototype) {
       check(Number.isSafeInteger(count) && count <= 4096, "Unsupported variation count");
       for (let variation = 0; variation < count; variation++) yield {direction, variation};
     }
+  } else if (isMachine(prototype, type)) {
+    yield* machineStates(prototype, type);
   } else {
-    const source = prototype.picture ?? prototype.animation ?? prototype.graphics_set?.animation;
+    const source = prototype.picture ?? prototype.animation;
     const named = compass.filter(name => source && Object.hasOwn(source, name));
     for (const direction of named.length ? named : [undefined]) {
       const current = direction ? source[direction] : source;

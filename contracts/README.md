@@ -99,6 +99,8 @@ Use a concrete `type` or a unique `category` match. The service reports missing 
 
 Frame and variation numbers are zero-based. Direction can be a compass name or a Factorio direction from 0 through 15. For signals the service resolves the color and direction through the effective picture set and its alignment table. Supply an alignment index when the selected direction has multiple possible frames. A missing required state can leave a gap. See [supported definitions and omitted attachments](../docs/architecture/07-asset-selection.md#graphical-coverage).
 
+For machine sprites, `state.direction` selects north (0), east (4), south (8) or west (12), and `state.frame` counts animation steps. Defaults are north and step zero. The service returns prepared layers in `machinePicture()` order with its default roles and options. A file gap identifies the texture path. A selection gap identifies the field in the prototype. Use the `machines` endpoint for other options, exclusions and original sheets.
+
 A layer's `source` identifies the whole PNG. Its `region` is in source pixels. Sprite `shift` is the relative Factorio shift, `scale` the drawing scale, and `renderLayer` the declared render layer when available. Icon `left` and `top` are pixel offsets in the composition. Tint, crop and any icon resampling are already applied. Drawing order, world position and final presentation remain with the application.
 
 An image descriptor contains `sha256`, `width`, `height` and encoded byte `size`. For an unchanged original the descriptor includes `original`. Echo that value as the image request's original path. The shared client does this automatically, checks bytes and dimensions, caches by content identity, and returns independent buffers.

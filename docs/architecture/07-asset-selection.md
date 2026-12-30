@@ -81,11 +81,14 @@ In the illustration the picture set contains separate shadow, body and light lay
 |---|---|
 | Original | The verified PNG, including its full strip and original bit depth. |
 | Icon | A named or layered square icon. Space locations prefer usable starmap art. Direct reads use the first layer's native geometry up to 2,048 px. The controller and offline catalog apply [category limits](../graphics.md#icon-sizes). |
-| Sprite | Supported single-file pictures, directional sets, animation frames and layers. Frame and variation indices are zero-based. |
+| Generic sprite | Single-file pictures, directional sets, animation frames and layers. Frame and variation indices are zero-based. |
+| Machine sprite | The ordered body and glow layers selected by [`machinePicture`](../../packages/asset-library/machines/index.js), including supported striped and multi-file animations. |
 | Rail signal | Structure and supported static track pieces from the selected picture set. |
 | Rail body | Pieces in a concrete picture row with one variation for the request. An empty reverse direction can be unsupported. |
 
-Striped and multi-file animations and runtime tints are unsupported. The selector does not reconstruct a whole entity. It can omit attachments such as fences, rail endings, reflections or pipe covers without adding a gap. A successful body or family check therefore cannot certify these parts. The application owns connections, scene ordering and any preview convention.
+For a machine, the service takes the direction and frame from the request. Each selected layer follows its own playback cycle. The service checks each rectangle against its original PNG, then prepares the requested pixels through the same cache as other sprites. Changing the order, shift or playback sequence can reuse an identical crop and tint.
+
+A machine requirement without a state checks each distinct cardinal view through its longest animation cycle, up to 4,096 steps per prototype. Coverage checks the sources without preparing pixels. A missing file, invalid rectangle or selection gap makes required coverage incomplete. Known exclusions, such as inactive effects and unrequested connections, stay outside that check. The application owns runtime colors, connections and scene ordering.
 
 ## An icon override
 
