@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import {execFileSync} from "node:child_process";
-import {appendFile, copyFile, mkdir, mkdtemp, readFile, rm, writeFile} from "node:fs/promises";
+import {appendFile, copyFile, mkdir, mkdtemp, readFile, rm, stat, utimes, writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {inspect, normalizeGzip, releaseTag} from "./release.mjs";
+import {inspect, normalizeGzip, releaseTag, verifyRelease} from "./release.mjs";
 
 const packageName = "@solarcloud7/clusterio-asset-library";
 const stableVersion = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/;
@@ -30,18 +30,28 @@ export function nextBetaVersion(baseVersion, publishedVersions = [], existingTag
 // normalize the gzip header, and re-run strict library validation without rebuilding.
 export async function repackLibraryTarball(sourceDir, targetTag, outDir) {
   const info = releaseTag(targetTag);
+  await verifyRelease(undefined, sourceDir);
   const work = await mkdtemp(join(tmpdir(), "asset-library-repack-"));
   try {
     const sourceArchive = join(sourceDir, "asset-library.tgz");
+    // Keep the tested file list and order. Recursing into package/ adds directory
+    // entries that fail the exact-file check in inspect().
+    const paths = execFileSync("tar", ["-tzf", sourceArchive], {encoding: "utf8"}).trimEnd().split(/\r?\n/);
     execFileSync("tar", ["-xzf", sourceArchive, "-C", work]);
     const pkgPath = join(work, "package", "package.json");
+    const {mtime} = await stat(pkgPath);
     const pkg = JSON.parse(await readFile(pkgPath, "utf8"));
     assert.equal(pkg.name, packageName, "Unexpected package inside archive");
     pkg.version = info.version;
     await writeFile(pkgPath, JSON.stringify(pkg, null, 2) + "\n");
+    await utimes(pkgPath, mtime, mtime);
     const repacked = join(work, "asset-library.tgz");
-    execFileSync("tar", ["-czf", repacked, "-C", work, "package"]);
-    await writeFile(repacked, normalizeGzip(await readFile(repacked)));
+    execFileSync("tar", ["--format=ustar", "-czf", repacked, "-C", work, ...paths]);
+    // Some tar implementations timestamp the gzip header. A retry after npm
+    // accepted the archive must produce the same integrity value.
+    const bytes = normalizeGzip(await readFile(repacked));
+    bytes.writeUInt32LE(0, 4);
+    await writeFile(repacked, bytes);
     const release = await inspect(work, targetTag);
     await mkdir(outDir, {recursive: true});
     await copyFile(repacked, join(outDir, "asset-library.tgz"));
