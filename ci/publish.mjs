@@ -21,6 +21,14 @@ export function checkContext(context, event) {
   return tag;
 }
 
+export function checkPromotionContext(context, tag) {
+  releaseTag(tag);
+  assert.equal(context.GITHUB_REPOSITORY, repo);
+  assert.equal(context.GITHUB_EVENT_NAME, "workflow_dispatch");
+  assert.equal(context.GITHUB_REF, "refs/heads/main");
+  return tag;
+}
+
 async function github(path, method = "GET", value) {
   const upload = Buffer.isBuffer(value);
   const host = upload ? "uploads.github.com" : "api.github.com";
@@ -132,17 +140,32 @@ export async function finalize(release, bytes, sha, api) {
 }
 
 if (import.meta.main) {
-  const tag = checkContext(env, JSON.parse(await readFile(env.GITHUB_EVENT_PATH, "utf8")));
-  const release = await verifyRelease(tag);
-  await checkTag(tag, env, git, github);
-  if (process.argv[2] === "publish") {
-    await publish(release, registry, submit);
+  const command = process.argv[2];
+  if (command === "publish-promoted" || command === "finalize-promoted") {
+    const tag = checkPromotionContext(env, process.argv[3]);
+    const release = await verifyRelease(tag);
+    if (command === "publish-promoted") {
+      await publish(release, registry, submit);
+    } else {
+      assert.equal(nextStep(release, await registry(release)), "finalize", "Verify npm before creating a release");
+      const bytes = await readFile(releaseDir + "/" + release.packages["asset-library"].file);
+      const result = await finalize(release, bytes, env.GITHUB_SHA, github);
+      console.log(result.html_url);
+    }
+    await appendFile(env.GITHUB_STEP_SUMMARY, notesFor(release) + "\n");
   } else {
-    assert.equal(process.argv[2], "finalize");
-    assert.equal(nextStep(release, await registry(release)), "finalize", "Verify npm before creating a release");
-    const bytes = await readFile(releaseDir + "/" + release.packages["asset-library"].file);
-    const result = await finalize(release, bytes, env.GITHUB_SHA, github);
-    console.log(result.html_url);
+    const tag = checkContext(env, JSON.parse(await readFile(env.GITHUB_EVENT_PATH, "utf8")));
+    const release = await verifyRelease(tag);
+    await checkTag(tag, env, git, github);
+    if (command === "publish") {
+      await publish(release, registry, submit);
+    } else {
+      assert.equal(command, "finalize");
+      assert.equal(nextStep(release, await registry(release)), "finalize", "Verify npm before creating a release");
+      const bytes = await readFile(releaseDir + "/" + release.packages["asset-library"].file);
+      const result = await finalize(release, bytes, env.GITHUB_SHA, github);
+      console.log(result.html_url);
+    }
+    await appendFile(env.GITHUB_STEP_SUMMARY, notesFor(release) + "\n");
   }
-  await appendFile(env.GITHUB_STEP_SUMMARY, notesFor(release) + "\n");
 }

@@ -4,7 +4,8 @@ import {readFile} from "node:fs/promises";
 import {test} from "node:test";
 import {gzipSync, gunzipSync} from "node:zlib";
 import {normalizeGzip, releaseTag, validateLibrary, registry} from "../ci/release.mjs";
-import {checkContext, checkTag, finalize, nextStep, publish} from "../ci/publish.mjs";
+import {checkContext, checkPromotionContext, checkTag, finalize, nextStep, publish} from "../ci/publish.mjs";
+import {nextBetaVersion, parseStableVersion} from "../ci/promote.mjs";
 
 const release = {...releaseTag("v1.2.3"), packages: {
   "asset-library": {name: "@solarcloud7/clusterio-asset-library", file: "asset-library.tgz", integrity: "sha512-first", shasum: "hash"},
@@ -80,10 +81,11 @@ test("only new upstream tag pushes can reach either write step", () => {
   }
 });
 
-test("release workflow grants OIDC only after shared tag CI and consumes its artifact", async () => {
+test("release workflow grants OIDC only after shared CI and separates npm from GitHub write jobs", async () => {
   const [ci, workflow] = await Promise.all(["ci", "publish"].map(name =>
     readFile(new URL("../.github/workflows/" + name + ".yml", import.meta.url), "utf8")));
-  assert.match(workflow, /^on:\s+push:\s+tags:.*\n\s*permissions:/m);
+  assert.match(workflow, /^on:\s+push:\s+tags:/m);
+  assert.match(workflow, /workflow_dispatch:/);
   const pkg = JSON.parse(await readFile(new URL("../packages/asset-library/package.json", import.meta.url)));
   assert.equal(pkg.repository.url, `git+https://github.com/${context.GITHUB_REPOSITORY}.git`);
   assert.ok(workflow.includes(`github.repository == '${context.GITHUB_REPOSITORY}'`));
@@ -92,8 +94,11 @@ test("release workflow grants OIDC only after shared tag CI and consumes its art
   assert.match(ci, /pnpm run test:package/);
   assert.match(workflow, /uses: \.\/\.github\/workflows\/ci.yml/);
   assert.match(workflow, /artifact-ids: .*needs.checks.outputs.artifact_id/);
+  assert.match(workflow, /environment: approve-beta/);
+  assert.match(workflow, /environment: approve-production/);
   const [checks, privileged] = workflow.split("\n  publish:\n");
-  const [npm, github] = privileged.split("\n  release:\n");
+  const [npm, rest] = privileged.split("\n  release:\n");
+  const [github] = rest.split("\n  checks-dispatch:\n");
   assert.doesNotMatch(checks + github, /id-token:/);
   assert.match(npm, /needs: checks/);
   assert.match(npm, /id-token: write/);
@@ -102,6 +107,27 @@ test("release workflow grants OIDC only after shared tag CI and consumes its art
   assert.match(github, /contents: write/);
   for (const [, action] of (ci + workflow).matchAll(/uses: (?!\.\/)(\S+)/g)) {
     assert.match(action, /@[a-f0-9]{40}$/);
+  }
+});
+
+test("promotion helpers validate versions, increment betas, and require main workflow_dispatch", () => {
+  assert.equal(parseStableVersion("0.10.2"), "0.10.2");
+  assert.equal(parseStableVersion("v0.10.2"), "0.10.2");
+  for (const bad of ["0.10.2-beta.1", "latest", "1.2", ""]) assert.throws(() => parseStableVersion(bad));
+  assert.equal(nextBetaVersion("0.10.2", [], []), "0.10.2-beta.1");
+  assert.equal(nextBetaVersion("0.10.2", ["0.10.2-beta.1"], ["v0.10.2-beta.3"]), "0.10.2-beta.4");
+  const dispatchCtx = {
+    GITHUB_REPOSITORY: context.GITHUB_REPOSITORY,
+    GITHUB_EVENT_NAME: "workflow_dispatch",
+    GITHUB_REF: "refs/heads/main",
+  };
+  assert.equal(checkPromotionContext(dispatchCtx, "v0.10.2-beta.1"), "v0.10.2-beta.1");
+  for (const patch of [
+    {GITHUB_EVENT_NAME: "push"},
+    {GITHUB_REF: "refs/heads/feature"},
+    {GITHUB_REPOSITORY: "fork/repo"},
+  ]) {
+    assert.throws(() => checkPromotionContext({...dispatchCtx, ...patch}, "v0.10.2-beta.1"));
   }
 });
 
