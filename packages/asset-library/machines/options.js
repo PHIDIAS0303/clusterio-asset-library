@@ -18,6 +18,9 @@ const machine = {
   active: [flag, "invalid-flag"],
   ghost: [flag, "invalid-flag"],
   fusionDisconnected: [flag, "invalid-flag"],
+  heat: [value => value !== null && typeof value === "object" && !Array.isArray(value) &&
+    Object.keys(value).length === 2 && Object.hasOwn(value, "temperature") && Object.hasOwn(value, "connected") &&
+    Number.isFinite(value.temperature) && flag(value.connected), "invalid-connections"],
   resourceTarget: [value => ["absent", "inapplicable", "present"].includes(value), "invalid-resource-target"],
   recipeAssigned: [flag, "invalid-flag"],
   fluidEmpty: [flag, "invalid-flag"],

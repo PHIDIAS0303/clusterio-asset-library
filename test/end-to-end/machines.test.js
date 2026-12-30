@@ -22,10 +22,14 @@ const tanks = {tank: tank(), reservoir: {...tank(), window_bounding_box: [[0, 0]
 async function setup(t) {
   const f = await scenario(t);
   await writeFile(join(f.client, "data/base/tank.png"), pixels);
+  const reactor = filename => ({type: "reactor", picture: {filename: sheet, size: 1},
+    heat_buffer: {minimum_glow_temperature: 50, connections: [{position: [0, 0], direction: 0}, {position: [0, 0], direction: 4}]},
+    connection_patches_disconnected: {sheet: {filename, size: 1, x: 2, variation_count: 2}}});
   const mixer = {type: "assembling-machine", graphics_set: {animation: {filename: sheet, size: 1},
     working_visualisations: [{always_draw: true, apply_recipe_tint: "secondary", animation: {filename: sheet, size: 1, x: 1}}]}};
   const service = await openService({...f.options, run: (binary, args, {cwd}) => emitDump(cwd,
-    {...prototypes(), "storage-tank": tanks, "assembling-machine": {mixer}})});
+    {...prototypes(), "storage-tank": tanks, "assembling-machine": {mixer},
+      reactor: {tower: reactor(sheet), broken: reactor("__base__/gone.png")}})});
   const http = await listen(service, {readToken: "read"}), client = AssetLibrary.connectService({url: http.url, token: "read"});
   t.after(async () => { await client.close(); await http.close(); await service.close(); });
   await service.importInstallation(f.registration);
@@ -37,6 +41,23 @@ async function setup(t) {
 const redAt = async (picture, {left, top}) => (await picture.toRGBA())[(top * picture.width + left) * 4];
 const key = i => "fluid_box.pipe_connections[" + i + "]";
 const query = (name, options) => ({type: "storage-tank", name, options});
+
+test("one snapshot returns cold patches in order and reports missing sheets beside the body", async t => {
+  const {snapshot} = await setup(t);
+  const heat = {temperature: 15, connected: false};
+  const [cold, unknown, hot, broken] = await snapshot.getMachines([
+    {type: "reactor", name: "tower", options: {heat}}, {type: "reactor", name: "tower"},
+    {type: "reactor", name: "tower", options: {heat: {...heat, temperature: 50}}},
+    {type: "reactor", name: "broken", options: {heat}},
+  ]);
+  assert.deepEqual([...cold.gaps, ...unknown.gaps], []);
+  assert.deepEqual(await Promise.all(cold.layers.map(({image, region}) => redAt(image, region))), [10, 20, 1]);
+  assert.deepEqual(hot.gaps, [{path: "heat", reason: "unsupported-connection"}]);
+  // Each port loses its own region of the sheet.
+  const missing = {path: "connection_patches_disconnected.sheet", reason: "missing-file"};
+  assert.deepEqual(broken.gaps, [missing, missing]);
+  for (const {layers} of [unknown, hot, broken]) assert.deepEqual(layers.map(layer => layer.path), ["picture"]);
+});
 
 test("one snapshot distinguishes no recipe from an assigned or unknown recipe without preparing images", async t => {
   const {service, snapshot} = await setup(t);

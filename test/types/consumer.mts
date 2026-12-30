@@ -192,12 +192,16 @@ export async function kit() {
 }
 
 import type {LayerStyle} from "@solarcloud7/clusterio-asset-library/pipes";
-import {machineDirections, machinePicture, renderLayers, type ExclusionReason, type GapReason, type MachineOptions} from "@solarcloud7/clusterio-asset-library/machines";
+import {blendForceMask, machineDirections, machinePicture, renderLayers, type ExclusionReason, type GapReason, type MachineOptions} from "@solarcloud7/clusterio-asset-library/machines";
 
 export function machine(prototype: Record<string, unknown>, options: MachineOptions = {flipped: false, enabledVisuals: []}) {
   for (const direction of machineDirections(prototype)) machinePicture(prototype, {direction});
   machinePicture(prototype, {direction: 2, ghost: true});
   machinePicture(prototype, {connections: {}, fusionDisconnected: true});
+  machinePicture(prototype, {heat: {temperature: 15, connected: false}});
+  // @ts-expect-error Both observations are required.
+  machinePicture(prototype, {heat: {temperature: 15}});
+  blendForceMask([0, 0, 0, 1], [0.5, 0, 0, 0.5], [1, 0, 0, 0.5]);
   machinePicture(prototype, {resourceTarget: "inapplicable"});
   // @ts-expect-error Omit unknown targets instead of treating them as absent.
   machinePicture(prototype, {resourceTarget: false});
