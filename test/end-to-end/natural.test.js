@@ -403,6 +403,30 @@ test("a split leaf stage changes just the selected sheet, including missing and 
   assert.deepEqual(work(), {runs: 2, decodes: 2, crops: 9});
 });
 
+test("a complete set of nonempty cells can still leave a plant entirely invisible", async t => {
+  const {directory, select, work} = await setup(t);
+  // Both color cells fall below the juvenile cutoff. The mound is still
+  // visible at planting, but fades to zero before the mature draw takes over.
+  const data = Buffer.alloc(8 * 4, 255);
+  data[3] = data[7] = 25;
+  const source = PNG.sync.write({width: 1, height: 8, data});
+  await writeFile(join(directory, "ore.png"), source);
+  const local = await AssetLibrary.openSources({paint: directory});
+  t.after(() => local.close());
+  const snapshot = await select("1.0.1", source);
+  const rows = await snapshot.getPlantPictures([36000, 1, 0].map(left => plantQuery(left, "split")));
+  for (const row of rows) {
+    assert.ok(row.complete);
+    const rendered = await renderPlant(row, snapshot);
+    assert.deepEqual(rendered, await renderPlant(plantPicture(split, row.state), local));
+    const hidden = row.state.ticksUntilGrown === 1;
+    assert.equal(rendered.complete, !hidden);
+    assert.equal(rendered.layers.some(layer => layer.rgba[3] !== 0), !hidden);
+    assert.deepEqual(rendered.gaps, hidden ? [{part: "plant", field: "layers", reason: "empty-artwork"}] : []);
+  }
+  assert.deepEqual(work(), {runs: 2, decodes: 1, crops: 8});
+});
+
 test("the service reports plant gaps and never treats a missing map as a finished plant", async t => {
   const {select, service} = await setup(t);
   const snapshot = await select("1.0.1", plantSheet);

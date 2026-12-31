@@ -208,6 +208,8 @@ test("a missing source or malformed crop never makes growth ready or supplies a 
 test("incomplete observations and unverified effects remain explicit through rendering", async () => {
   const p = plant();
   for (const [change, reason] of [
+    [p => { p.variations = []; }, "unsupported-layout"],
+    [p => { p.pictures = []; }, "unsupported-layout"],
     [p => { delete p.variations[0].trunk; }, "missing-part"],
     [p => { p.growth_variations[0].trunk_alpha.shift = [1, 1]; }, "invalid-geometry"],
     [p => { p.growth_variations[0].progress_exponent = 0; }, "invalid-growth"],
