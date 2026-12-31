@@ -4,7 +4,7 @@ import {readFile} from "node:fs/promises";
 import test from "node:test";
 import Ajv from "ajv";
 import {AssetLibrary} from "@solarcloud7/clusterio-asset-library";
-import {naturalPicture} from "@solarcloud7/clusterio-asset-library/natural";
+import {naturalPicture, treePicture} from "@solarcloud7/clusterio-asset-library/natural";
 import {listen, openService} from "../../packages/service/src/index.js";
 import {archive, base, emitDump, image, installation, sha} from "../fixtures/installation.mjs";
 import {listen as listenOld} from "../contracts/released/service-0.9.0.js";
@@ -21,6 +21,16 @@ const resource = {ore, well, vent, glowing: {...ore, stages_effect: {sheet}}, oi
   lost: {...ore, stages: {sheet: {...sheet, filename: "__paint__/missing.png"}}},
   damaged: {...ore, stages: {sheet: {...sheet, filename: "__paint__/bad.png"}}},
   beyond: {...ore, stages: {sheet: {...sheet, y: 2}}}};
+const canopy = {filename, width: 1, height: 1, y: 1, frame_count: 3, shift: [0.5, -1], scale: 0.5};
+const trunk = {filename, size: 1, x: 1};
+const sapling = {type: "tree", colors: [[0, 180, 0], [240, 0, 0]],
+  variations: [{trunk, leaves: canopy, shadow: {frame_count: 4}, normal: {filename, size: 1}}]};
+const tree = {sapling, bare: {type: "tree", pictures: [trunk]},
+  missing: {...sapling, variations: [{...sapling.variations[0], trunk: {...trunk, filename: "__paint__/absent.png"}}]},
+  clipped: {...sapling, variations: [{...sapling.variations[0], leaves: {...canopy, x: 1}}]}};
+const treeQuery = (stage, color = 1, gray = 0, name = "sapling") => ({type: "tree", name, state: {
+  graphicsVariation: 1, treeStageIndex: stage, treeColorIndex: color, treeGrayStageIndex: gray,
+}});
 const query = (amount, graphicsVariation, name = "ore") => ({type: "resource", name, state: {amount, graphicsVariation}});
 const region = ({layers: [{source, region}]}) => ({kind: "region", path: source.path, sha256: source.sha256, region});
 
@@ -29,7 +39,7 @@ async function setup(t, start = listen) {
   let runs = 0;
   const service = await openService({directory: f.dir + "/store", run: (_, args, {cwd}) => {
     runs++;
-    return emitDump(cwd, {resource, item: {}, recipe: {}});
+    return emitDump(cwd, {resource, tree, item: {}, recipe: {}});
   }});
   const http = await start(service, {readToken: "read"});
   const client = AssetLibrary.connectService({url: http.url, token: "read"});
@@ -185,4 +195,114 @@ test("an older service lacks natural pictures but still serves originals", async
   const {snapshot} = await setup(t, listenOld);
   await assert.rejects(snapshot.getNaturalPictures([query(50, 2)]), {code: "INCOMPATIBLE_SERVICE"});
   assert.deepEqual(await (await snapshot.getOriginal(filename)).toPNG(), pixels);
+});
+
+test("tree states bind to pinned originals in order and share crops across different colors", async t => {
+  const {snapshot, work, service} = await setup(t);
+  const queries = [treeQuery(1), treeQuery(1, 2, 15), treeQuery(2), treeQuery(3), treeQuery(4),
+    treeQuery(1, null), treeQuery(2, 1, null), {type: "tree", name: "bare", state: {graphicsVariation: 1}}];
+  for (let pass = 0; pass < 2; pass++) {
+    const pictures = await snapshot.getTreePictures(queries);
+    const crops = [];
+    for (const [i, {layers, name, type, state, ...selection}] of pictures.entries()) {
+      assert.deepEqual({name, type, state}, queries[i]);
+      const offline = treePicture(tree[name], state);
+      assert.deepEqual({...selection, layers: layers.map(({source, image, ...layer}) => {
+        assert.deepEqual(source, {path: filename, sha256: sha(pixels), width: 3, height: 2, size: pixels.length});
+        assert.equal(image.width, 3);
+        crops.push({kind: "region", path: source.path, sha256: source.sha256, region: layer.region});
+        return layer;
+      })}, offline);
+    }
+    assert.deepEqual(pictures.map(p => p.complete), [true, true, true, true, true, false, false, true]);
+    assert.deepEqual(pictures[4].layers.map(l => l.part), ["trunk"]);
+    assert.equal(pictures[5].layers[1].tint, null);
+    assert.equal(pictures[6].layers[1].tint, null);
+    assert.notDeepEqual(pictures[0].layers[1].tint, pictures[1].layers[1].tint);
+    if (pass === 0) assert.deepEqual(work(), {runs: 1, decodes: 0, crops: 0});
+    const cells = await snapshot.batch(crops);
+    assert.deepEqual(await Promise.all(cells.map(async cell => (await cell.layers[0].image.toRGBA())[0])),
+      [2, 4, 2, 4, 2, 5, 2, 6, 2, 2, 4, 2, 5, 2]);
+    assert.deepEqual(work(), {runs: 1, decodes: 1, crops: 4});
+  }
+  const schema = JSON.parse(await readFile(new URL("../../contracts/asset-service.v1.json", import.meta.url)));
+  const valid = new Ajv({strictRequired: false}).addSchema(schema, "api").getSchema("api#/definitions/trees");
+  const answer = await service.trees(snapshot.revision, queries);
+  assert.ok(valid(answer), JSON.stringify(valid.errors));
+  for (const change of [
+    rows => { rows[0].layers[1].tint = null; },
+    rows => { rows[0].layers.pop(); },
+    rows => { rows[0].layers.reverse(); },
+    rows => { rows[0].state.treeColorIndex = null; },
+    rows => { rows[0].state.treeGrayStageIndex = 16; },
+    rows => { rows[4].excluded = []; },
+    rows => { rows[7].state.treeStageIndex = 2; },
+  ]) {
+    const broken = structuredClone(answer);
+    change(broken.rows);
+    assert.equal(valid(broken), false);
+  }
+});
+
+test("a missing tree, invalid cell or absent original cannot make the other part disappear or report readiness", async t => {
+  const {snapshot, service} = await setup(t);
+  const queries = ["missing", "clipped", "none", "toString"].map(name => treeQuery(3, 1, 0, name));
+  const rows = await snapshot.getTreePictures([...queries, {type: "tree", name: "sapling"}]);
+  assert.deepEqual(rows.map(r => r.layers.map(l => l.part)), [["leaves"], ["trunk"], [], [], []]);
+  assert.ok(rows.every(r => !r.complete));
+  assert.deepEqual(rows.map(r => r.gaps[0].reason), ["missing-file", "invalid-geometry", "missing-prototype",
+    "missing-prototype", "missing-graphics-variation"]);
+  for (const q of [{...treeQuery(1), x: 1}, {...treeQuery(1), state: {position: 1}}, query(5, 1)]) {
+    await assert.rejects(service.trees(snapshot.revision, [q]), {status: 400});
+  }
+  await assert.rejects(service.natural(snapshot.revision, [treeQuery(1)]), {status: 400});
+  await assert.rejects(snapshot.getTreePictures([treeQuery(1, 1, Infinity)]), {code: "INVALID_ARGUMENT"});
+  assert.deepEqual(await snapshot.getTreePictures([]), []);
+});
+
+test("tree batches do not confuse observations or accept a false complete answer", async t => {
+  const {snapshot} = await setup(t), real = fetch;
+  const queries = [treeQuery(1), treeQuery(1, 1, 14), treeQuery(1, null), treeQuery(1, 1, null),
+    treeQuery(4), treeQuery(3, 1, 0, "bare")];
+  const many = Array.from({length: 257}, (_, i) => treeQuery(1 + i % 4, 1, i % 16));
+  assert.deepEqual((await snapshot.getTreePictures(many)).map(r => r.state), many.map(q => q.state));
+  for (const change of [
+    answer => { answer.rows.reverse(); },
+    answer => { answer.rows[0].layers.pop(); },
+    answer => { answer.rows[0].layers.reverse(); },
+    answer => { answer.rows[0].layers[1].path = "variations[0].normal"; },
+    answer => { answer.rows[0].layers[1].tint = null; },
+    answer => { answer.rows[0].layers[0].region.top = 2; },
+    answer => { answer.rows[0].layers[0].source.path = "other"; },
+    answer => { answer.rows[0].excluded = null; },
+    answer => { answer.rows[0].excluded.push({path: "variations[0].leaves", reason: "leafless"}); },
+    answer => { answer.rows[0].excluded.push({path: "unknown", reason: "paint"}); },
+    answer => { answer.rows[0].layers = [{...answer.rows[0].layers[0], part: "trunk,leaves", path: "variations[0].trunk,leaves"}]; },
+    answer => { answer.rows[2].gaps[0].field = {}; },
+    answer => { answer.rows[2].layers[1].tint = [1, 1, 1, 1]; },
+    answer => { Object.assign(answer.rows[3], {complete: true, gaps: [], layers: answer.rows[0].layers}); },
+    answer => { answer.rows[4].excluded = []; },
+    answer => { Object.assign(answer.rows[5], {complete: true, gaps: []}); },
+  ]) {
+    const {mock} = t.mock.method(globalThis, "fetch", async (...args) => {
+      const answer = await (await real(...args)).json();
+      change(answer);
+      return Response.json(answer);
+    });
+    await assert.rejects(snapshot.getTreePictures(queries), {code: "INVALID_RESPONSE"});
+    mock.restore();
+  }
+});
+
+test("tree support is optional on older services and never substitutes the current original for a pinned tree", async t => {
+  const old = await setup(t, listenOld);
+  await assert.rejects(old.snapshot.getTreePictures([treeQuery(1)]), {code: "INCOMPATIBLE_SERVICE"});
+  assert.deepEqual(await (await old.snapshot.getOriginal(filename)).toPNG(), pixels);
+  const {snapshot, select} = await setup(t);
+  const [before] = await snapshot.getTreePictures([treeQuery(2)]);
+  const next = await select("1.0.1", image([10, 20, 30, 40, 50, 60], 3));
+  const [after] = await next.getTreePictures([treeQuery(2)]);
+  assert.notEqual(before.layers[0].source.sha256, after.layers[0].source.sha256);
+  assert.match((await next.batch([region(before)]))[0].gaps[0].reason, /identity mismatch/);
+  assert.deepEqual(await before.layers[0].image.toPNG(), pixels);
 });

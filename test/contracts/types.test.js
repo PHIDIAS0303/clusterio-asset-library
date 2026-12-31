@@ -116,6 +116,20 @@ test("natural pictures and observation gaps match their types", async t => {
   assert.deepEqual(problems([["Awaited<ReturnType<NonNullable<library.ServiceSnapshot[\"getNaturalPictures\"]>>>", pictures]]), []);
 });
 
+test("tree source cells, exclusions and incomplete colors match their types", async t => {
+  const snapshot = await openBelts(t);
+  const trees = await snapshot.getTreePictures([
+    {type: "tree", name: "sapling", state: {graphicsVariation: 1, treeStageIndex: 1, treeGrayStageIndex: 0}},
+    {type: "tree", name: "dry", state: {graphicsVariation: 1}},
+    {type: "tree", name: "missing"},
+  ]);
+  assert.equal(trees[0].layers[1].tint, null);
+  assert.equal(trees[0].excluded[0].reason, "shadow");
+  assert.ok(trees[1].complete);
+  assert.equal(trees[2].gaps[0].reason, "missing-prototype");
+  assert.deepEqual(problems([["Awaited<ReturnType<NonNullable<library.ServiceSnapshot[\"getTreePictures\"]>>>", trees]]), []);
+});
+
 test("the pictures of machines match their types", async t => {
   const snapshot = await openBelts(t), query = {type: "storage-tank", name: "storage-tank", options: {connections: {"fluid_box.pipe_connections[0]": "open"}}};
   const machines = await snapshot.getMachines([query, {type: "storage-tank", name: "none"}]);

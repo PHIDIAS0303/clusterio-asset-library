@@ -77,6 +77,9 @@ export async function openBelts(t, {start = listen, connect = AssetLibrary.conne
   const locomotive = {type: "locomotive", name: "locomotive", joint_distance: 4, wheels: turned,
     pictures: {rotated: {layers: [turned.rotated, {...turned.rotated, filename: "__base__/none.png", apply_runtime_tint: true}]}}};
   const service = await openService({...f.options, run: (binary, args, {cwd}) => emitDump(cwd, {...prototypes(), pipe: {pipe: {pictures}}, "storage-tank": {"storage-tank": tank},
+    tree: {sapling: {type: "tree", colors: [[0, 180, 0]], variations: [{trunk: {filename, size: 1},
+      leaves: {filename, size: 1, frame_count: 3}, shadow: {frame_count: 4}}]},
+      dry: {type: "tree", pictures: [{filename, size: 1}]}},
     resource: {
       ore: {type: "resource", stage_counts: [5], stages: {sheet: {filename, size: 1, frame_count: 2, variation_count: 1}}},
       vent: {type: "resource", category: "basic-fluid", stage_counts: [0], stages: {layers: [{filename, size: 1, frame_count: 2}]},

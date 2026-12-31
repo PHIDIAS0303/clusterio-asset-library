@@ -1,3 +1,4 @@
+import {color as rgba} from "../images/layers.js";
 import {positive, record, selectFrame, singleSheet, uint} from "./sheet.js";
 
 const observations = new Set(["graphicsVariation", "treeStageIndex", "treeColorIndex", "treeGrayStageIndex"]);
@@ -13,18 +14,46 @@ function frameProblem(sprite, count) {
   if (!Array.isArray(flags) || flags.includes("shadow") || flags.includes("normal-map")) return "unsupported-effect";
 }
 
-function paletteGap(colors, index) {
-  if (!Array.isArray(colors) || !colors.length) return {field: "colors", reason: "invalid-palette"};
+// Nauvis leaf color is an HSV adjustment, including a round trip at gray
+// stage zero. Preserve single precision through the conversion: flooring a
+// channel after converting in double precision can select a different byte.
+function leafTint(rgba, gray) {
+  const f = Math.fround;
+  const [r, g, b] = rgba.map(f);
+  const v = Math.max(r, g, b), delta = f(v - Math.min(r, g, b));
+  if (!delta) return rgba;
+  const sector = v === r ? f(f(g - b) / delta) : v === g ? f(2 + f(f(b - r) / delta)) : f(4 + f(f(r - g) / delta));
+  const degrees = f(sector * 60);
+  const hue = degrees < 0 ? f(degrees + 360) : degrees;
+  const stage = f(gray / 15);
+  // Follow the short arc to 44 degrees, wrapping through red for violet leaves.
+  const target = hue > 44 + 180 ? 44 + 360 : 44;
+  // Round each weighted hue before summing. The order affects byte boundaries.
+  const degreesAtStage = f(f(hue * f(1 - stage)) + f(target * stage));
+  const h = f(degreesAtStage / 60);
+  const s = f(f(delta / v) * f(1 - stage / 2));
+  const i = Math.floor(h), fraction = f(h - i);
+  const p = f(v * f(1 - s));
+  const q = f(v * f(1 - f(s * fraction)));
+  const t = f(v * f(1 - f(s * f(1 - fraction))));
+  const result = [[v, t, p], [q, v, p], [p, v, t], [p, q, v], [t, p, v], [v, p, q]][i % 6];
+  return [...result.map(c => Math.floor(f(c * 255)) / 255), 1];
+}
+
+function paletteColor(colors, index, gap) {
+  if (!Array.isArray(colors) || !colors.length) return gap("leaves", "colors", "invalid-palette");
   if (!positive(index) || index > colors.length) {
-    return {field: "treeColorIndex", reason: index == null ? "missing-tree-color" : "invalid-tree-color"};
+    return gap("leaves", "treeColorIndex", index == null ? "missing-tree-color" : "invalid-tree-color");
   }
   const field = "colors[" + (index - 1) + "]";
   const entry = colors[index - 1];
   const [r, g, b, a] = Array.isArray(entry) ? entry : [entry?.r, entry?.g, entry?.b, entry?.a];
-  if (![r, g, b].every(Number.isFinite) || a !== undefined && !Number.isFinite(a)) {
-    return {field, reason: "invalid-palette"};
+  if (![r, g, b, a === undefined ? 1 : a].every(c => Number.isFinite(c) && c >= 0 && c <= 255)) {
+    return gap("leaves", field, "invalid-palette");
   }
-  return {field, reason: "unverified-leaf-tint"};
+  const tint = rgba(entry);
+  if (tint[3] !== 1) return gap("leaves", field, "unverified-leaf-tint");
+  return tint;
 }
 
 // Source rectangles for a stationary tree on dry land. Neither the normal map nor the
@@ -52,7 +81,7 @@ export function treePicture(prototype, state = {}) {
   const path = (layered ? "variations[" : "pictures[") + index + "]";
   if (!record(choice)) return reject(path, "missing-part");
 
-  function select(part, field, sprite, cell = 0, count = 1) {
+  function select(part, field, sprite, cell = 0, count = 1, tint = null) {
     const problem = frameProblem(sprite, count);
     if (problem) return gap(part, field, problem);
     // Only a consistent layout can establish that the last stage has no leaf cell.
@@ -63,7 +92,7 @@ export function treePicture(prototype, state = {}) {
     const frame = selectFrame(sprite, cell, count);
     if (typeof frame === "string") return gap(part, field, frame);
     // Keep the source cell usable for inspection without advertising a guess as its final color.
-    layers.push({part, path: field, ...frame, tint: layered ? null : frame.tint});
+    layers.push({part, path: field, ...frame, tint: part === "leaves" ? tint : frame.tint});
   }
 
   for (const field of ["stateless_visualisation_variations", "stateless_visualisation"]) {
@@ -86,8 +115,6 @@ export function treePicture(prototype, state = {}) {
     if (choice[field] !== undefined) gap("effect", path + "." + field, "unsupported-effect");
   }
   select("trunk", path + ".trunk", choice.trunk);
-  if (!uint(gray) || gray > 15) gap("tree", "treeGrayStageIndex", gray == null ? "missing-gray-stage" : "invalid-gray-stage");
-  else gap("tree", "treeGrayStageIndex", "unverified-gray-stage");
 
   // Only the Nauvis layout with three leaf cells and a fourth, bare stage is supported.
   const stages = choice.shadow?.frame_count;
@@ -96,7 +123,15 @@ export function treePicture(prototype, state = {}) {
     gap("leaves", "treeStageIndex", stage == null ? "missing-tree-stage" : "invalid-tree-stage");
     return result();
   }
-  select("leaves", path + ".leaves", choice.leaves, stage - 1, stages - 1);
-  if (stage < stages) gaps.push({part: "leaves", ...paletteGap(colors, color)});
+  let tint = null;
+  if (stage < stages) {
+    const base = paletteColor(colors, color, gap);
+    if (!uint(gray) || gray > 15) {
+      gap("leaves", "treeGrayStageIndex", gray == null ? "missing-gray-stage" : "invalid-gray-stage");
+    } else if (choice.leaves?.tint !== undefined) {
+      gap("leaves", path + ".leaves.tint", "unverified-leaf-tint");
+    } else if (base) tint = leafTint(base, gray);
+  }
+  select("leaves", path + ".leaves", choice.leaves, stage - 1, stages - 1, tint);
   return result();
 }

@@ -1,6 +1,6 @@
 import type {BeltLayer, BeltTable} from "../belts/index.js";
 import type {MachineLayer, MachineOptions, MachinePicture} from "../machines/index.js";
-import type {NaturalLayer, NaturalPicture, NaturalState} from "../natural/index.js";
+import type {NaturalLayer, NaturalPicture, NaturalState, TreeLayer, TreePicture, TreeState} from "../natural/index.js";
 import type {LayerStyle, PipePicture, Region} from "../pipes/index.js";
 import type {Columns1, Dir16, RailProfile} from "../rails/index.js";
 import type {AssetErrorCode, AssetImage, AssetReader, DefinitionIdentity, IconEntry, IconMenu, IconQuery, ModPin, ServicePart, Signal} from "../index.js";
@@ -202,6 +202,12 @@ export interface NaturalResult extends Omit<NaturalPicture, "layers"> {
   readonly layers: readonly (NaturalLayer & WithSheet)[];
 }
 
+export interface TreeQuery { type: "tree"; name: string; state?: TreeState }
+export interface TreeResult extends Omit<TreePicture, "layers"> {
+  readonly type: "tree"; readonly name: string; readonly state: Readonly<TreeState>;
+  readonly layers: readonly (TreeLayer & WithSheet)[];
+}
+
 export interface ServiceSnapshot extends ServiceReader {
   /** Group and subgroup order with concrete prototype references. Undefined on older services. */
   getIconMenu?(categories: readonly string[]): Promise<IconMenu | undefined>;
@@ -223,6 +229,8 @@ export interface ServiceSnapshot extends ServiceReader {
   getMachines(queries: readonly MachineQuery[]): Promise<readonly Machine[]>;
   /** Solid ore and fluid well pictures in request order. Check gaps even when a body is available. */
   getNaturalPictures?(queries: readonly NaturalQuery[]): Promise<readonly NaturalResult[]>;
+  /** Static tree cells in request order. A leaf cell may have a known region but an unresolved tint. */
+  getTreePictures?(queries: readonly TreeQuery[]): Promise<readonly TreeResult[]>;
   /** Explicitly request ground rail data. The first request may run a private measurement. */
   railProfile(): Promise<RailProfile & {definitionIdentity: DefinitionIdentity}>;
   /** Both checks contact the service. A failed connection rejects. */

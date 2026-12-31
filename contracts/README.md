@@ -37,6 +37,7 @@ Request and Answer name a definition in the schema. Path values follow the same 
 | GET | `revisions/{revision}/pipes` | — | `pipes` | Every kind of pipe with a named picture for each combination of connected sides |
 | GET | `revisions/{revision}/vehicles` | — | `vehicles` | Every kind of locomotive and wagon: its prototype, the input of `vehiclePicture`, and the original files of all its pictures. `gaps` of a row name the definitions that can't be drawn, and their unusable files are left out |
 | POST | `revisions/{revision}/machines` | `machineQueries` | `machines` | One to 256 of `{type, name, options?}`. The answers of `machinePicture` in request order, each layer with its original sheet. An option it doesn't know is a gap |
+| POST | `revisions/{revision}/trees` | `treeQueries` | `trees` | One to 256 of `{type: "tree", name, state?}`. Returns [static tree parts](../packages/asset-library/README.md#nauvis-trees) in request order with the observed state and original sheet descriptors. |
 | POST | `revisions/{revision}/natural` | `naturalQueries` | `natural` | One to 256 of `{type: "resource", name, state?}`. Returns [solid ore](../packages/asset-library/README.md#solid-ore) and, with `?wells=true`, [fluid well](../packages/asset-library/README.md#fluid-wells) pictures in request order with the observed state and original sheet descriptors. |
 | GET | `revisions/{revision}/images/{sha256}` | — | PNG | Exact prepared PNG. Include `?original=…` for the verified source path of an original |
 | GET | `events` | — | `change` | An answer that stays open and [says what changed](#changes) |
@@ -86,6 +87,13 @@ data: {"parts":["dashboard","selections"],"selections":["clusterio.default"]}
 - **A service up to version 0.9.0** answers 404. Ask it regularly instead.
 
 ## Requests and images
+
+For `trees`, use the one-based `graphicsVariation`, `treeStageIndex` and `treeColorIndex` and the zero-based
+`treeGrayStageIndex`. A plain dry or dead picture only needs its variation. Missing observations can be
+omitted or null. A row can expose a valid trunk and a leaf rectangle with `tint: null` when the leaf
+color is unknown. Check `gaps` before drawing. `excluded` lists intentionally omitted parts, including
+normal maps, shadows and reflections. Request crops on the returned revision through `batch`.
+Older services have no tree route. Their resource and original requests remain unchanged.
 
 For `natural`, send the amount and one-based graphics variation of a single deposit in `state`.
 The only state fields are `amount` and `graphicsVariation`. Both accept numbers or null and both may be omitted.

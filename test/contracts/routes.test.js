@@ -50,6 +50,7 @@ test("every route of the service is in the contract and answers as it says", asy
     "GET revisions/{revision}/icons/{category}": [revision + "/icons/item"],
     "GET revisions/{revision}/belts": [revision + "/belts"], "GET revisions/{revision}/pipes": [revision + "/pipes"],
     "GET revisions/{revision}/vehicles": [revision + "/vehicles"],
+    "POST revisions/{revision}/trees": [revision + "/trees", [{type: "tree", name: "sapling", state: {graphicsVariation: 1}}]],
     "POST revisions/{revision}/natural": [revision + "/natural", [{type: "resource", name: "ore", state: {amount: 1, graphicsVariation: 1}}]],
     "POST revisions/{revision}/machines": [revision + "/machines", [{type: "rail-signal", name: "signal", options: {connections: {}}}, {type: "pump", name: "none"}]],
     "GET revisions/{revision}/images/{sha256}": [revision + "/images/" + hash("sha256", await service.image(revision, await original(), strip)) + "?original=" + strip],
@@ -129,6 +130,8 @@ test("the contract refuses the same requests as the service", async t => {
     declarations: [value => service.declare("atlas", value), {required: queries, optional: [{kind: "icon", category: "item"}], selections: ["default"]}],
     batch: [value => service.batch(revision, value), queries],
     iconCategories: [value => service.iconMenu(revision, value), ["item"]],
+    treeQueries: [value => service.trees(revision, value), [{type: "tree", name: "sapling",
+      state: {graphicsVariation: 1, treeStageIndex: 1, treeColorIndex: 2, treeGrayStageIndex: 0}}]],
     naturalQueries: [value => service.natural(revision, value), [{type: "resource", name: "ore", state: {amount: 1, graphicsVariation: 1}}]],
     machineQueries: [value => service.machines(revision, value), [{type: "rail-signal", name: "signal", options: {direction: 4}}, {type: "pump", name: "none"}]],
   };

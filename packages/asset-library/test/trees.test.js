@@ -44,19 +44,21 @@ test("the 15 layered tree layouts select their own trunk, leaf stage and final l
       const path = "variations[" + i + "].";
       const [trunk, leaves] = picture.layers;
       assert.deepEqual(trunk, {part: "trunk", role: "body", path: path + "trunk", filename: "__grove__/wood-" + i + ".png",
-        region: {left: 4, top: 1, width: 3, height: 9}, shift: [1 / 64, -1], scale: 0.5, blend: "normal", tint: null});
-      assert.equal(picture.complete, false);
-      assert.ok(reasons(picture).includes("unverified-gray-stage"));
+        region: {left: 4, top: 1, width: 3, height: 9}, shift: [1 / 64, -1], scale: 0.5, blend: "normal", tint: [1, 1, 1, 1]});
+      assert.equal(picture.complete, true);
+      assert.deepEqual(picture.gaps, []);
       if (stage === 4) {
         assert.equal(picture.layers.length, 1);
         assert.ok(picture.excluded.some(e => e.path === path + "leaves" && e.reason === "leafless"));
-        assert.ok(!reasons(picture).includes("unverified-leaf-tint"));
       } else {
         assert.equal(picture.layers.length, 2);
-        assert.deepEqual(leaves, {part: "leaves", role: "body", path: path + "leaves", filename: "__grove__/canopy-" + i + ".png",
+        const {tint, ...art} = leaves;
+        assert.deepEqual(art, {part: "leaves", role: "body", path: path + "leaves", filename: "__grove__/canopy-" + i + ".png",
           region: {left: 2 + 6 * (stage - 1), top: 3, width: 6, height: 4}, shift: [-1 / 16, -2], scale: 0.25,
-          blend: "normal", tint: null});
-        assert.ok(reasons(picture).includes("unverified-leaf-tint"));
+          blend: "normal"});
+        // A round trip through single-precision HSV can truncate one byte.
+        assert.ok([palette + 11, 180, 90].every((c, i) => [c, c - 1].includes(tint[i] * 255)));
+        assert.equal(tint[3], 1);
       }
       assert.ok(picture.excluded.some(e => e.path === path + "shadow" && e.reason === "shadow"));
       assert.ok(picture.excluded.some(e => e.path === path + "water_reflection" && e.reason === "reflection"));
@@ -135,7 +137,7 @@ test("a trunk survives a missing or invalid leaf stage without guessing a canopy
   }
 });
 
-test("palette and gray observations never change the source cells or imply verified colors", () => {
+test("unresolved leaf observations keep both cells and a usable trunk without implying a white canopy", () => {
   const expected = treePicture(sample, state).layers;
   for (const [field, values, kind] of [
     ["treeColorIndex", [0, 4, ...invalid], "tree-color"], ["treeGrayStageIndex", [16, ...invalid], "gray-stage"],
@@ -143,21 +145,63 @@ test("palette and gray observations never change the source cells or imply verif
     for (const value of [undefined, null, ...values]) {
       const picture = treePicture(sample, {...state, [field]: value});
       assert.equal(picture.complete, false);
-      assert.deepEqual(picture.layers, expected);
+      assert.deepEqual(picture.layers, [expected[0], {...expected[1], tint: null}]);
       assert.equal(picture.gaps.find(g => g.field === field)?.reason, (value == null ? "missing-" : "invalid-") + kind);
     }
   }
-  for (let gray = 0; gray <= 15; gray++) {
-    const picture = treePicture(sample, {...state, treeGrayStageIndex: gray});
-    assert.deepEqual(picture.layers, expected);
-    assert.deepEqual(picture.gaps, [
-      {part: "tree", field: "treeGrayStageIndex", reason: "unverified-gray-stage"},
-      {part: "leaves", field: "colors[2]", reason: "unverified-leaf-tint"},
-    ]);
-  }
+  const neither = treePicture(sample, {graphicsVariation: 2, treeStageIndex: 1});
+  assert.deepEqual(reasons(neither).sort(), ["missing-gray-stage", "missing-tree-color"]);
   const leafless = treePicture(sample, {graphicsVariation: 2, treeStageIndex: 4, treeGrayStageIndex: 15});
   assert.deepEqual(leafless.layers, expected.slice(0, 1));
-  assert.deepEqual(reasons(leafless), ["unverified-gray-stage"]);
+  assert.ok(leafless.complete);
+  assert.deepEqual(leafless.gaps, []);
+});
+
+test("gray stages move leaf hue toward 44 degrees and halve saturation without dimming the peak channel", () => {
+  const prototype = {...sample, colors: [[0, 180, 0], {r: 240, g: 0, b: 0}, [0.5, 0.5, 0.5]]};
+  const query = (treeColorIndex, treeGrayStageIndex) => treePicture(prototype, {...state, treeColorIndex, treeGrayStageIndex});
+  for (const [color, gray, rgb] of [[1, 0, [0, 180, 0]], [1, 5, [93, 180, 30]], [1, 10, [161, 180, 60]],
+    [1, 15, [180, 156, 90]], [2, 15, [240, 208, 120]]]) {
+    const picture = query(color, gray);
+    assert.equal(picture.complete, true);
+    assert.deepEqual(picture.layers[1].tint, [...rgb.map(c => c / 255), 1]);
+  }
+  for (let gray = 0; gray <= 15; gray++) {
+    const {layers: [trunk, leaves]} = query(1, gray);
+    const [wood, original] = query(1, 0).layers;
+    assert.deepEqual(trunk, wood);
+    assert.deepEqual({...leaves, tint: original.tint}, original);
+    assert.deepEqual(query(3, gray).layers[1].tint, [0.5, 0.5, 0.5, 1]);
+  }
+});
+
+test("weight the two hues separately before truncating at a gray-stage byte boundary", () => {
+  const prototype = {...sample, colors: [[240, 120, 60]]};
+  const picture = treePicture(prototype, {...state, treeColorIndex: 1, treeGrayStageIndex: 5});
+  assert.deepEqual(picture.layers[1].tint.map(c => c * 255), [240, 159, 90, 255]);
+});
+
+test("violet leaves follow the shorter hue arc through red", () => {
+  const prototype = {...sample, colors: [[120, 0, 240]]};
+  const picture = treePicture(prototype, {...state, treeColorIndex: 1, treeGrayStageIndex: 7});
+  assert.deepEqual(picture.layers[1].tint.map(c => c * 255), [240, 56, 140, 255]);
+});
+
+test("a single-precision HSV round trip can change a byte even at gray stage zero", () => {
+  const prototype = {...sample, colors: [[19, 180, 90]]};
+  const {layers} = treePicture(prototype, {...state, treeColorIndex: 1});
+  assert.deepEqual(layers[1].tint.map(c => c * 255), [18, 180, 90, 255]);
+});
+
+test("a palette with opacity or an extra sheet tint remains unresolved", () => {
+  for (const prototype of [{...sample, colors: [[120, 90, 30, 210]]},
+    changed({leaves: {...sample.variations[1].leaves, tint: [1, 0, 0]}})]) {
+    const picture = treePicture(prototype, {...state, treeColorIndex: 1});
+    assert.equal(picture.complete, false);
+    assert.deepEqual(reasons(picture), ["unverified-leaf-tint"]);
+    assert.equal(picture.layers[1].tint, null);
+    assert.deepEqual(picture.layers[0].tint, [1, 1, 1, 1]);
+  }
 });
 
 test("even trees that share a leaf sheet must use their own selected palette entry", () => {
@@ -171,7 +215,10 @@ test("even trees that share a leaf sheet must use their own selected palette ent
   }
   const shorter = treePicture({...sample, colors: sample.colors.slice(0, 2)}, state);
   assert.ok(reasons(shorter).includes("invalid-tree-color"));
-  assert.deepEqual(shorter.layers, treePicture(sample, state).layers);
+  assert.equal(shorter.layers[1].tint, null);
+  const other = treePicture({...sample, colors: [[35, 90, 100]]}, {...state, treeColorIndex: 1});
+  assert.deepEqual(other.layers[1].region, shorter.layers[1].region);
+  assert.deepEqual(other.layers[1].tint, [35 / 255, 90 / 255, 100 / 255, 1]);
 });
 
 test("direct pictures report contradictory observations and never infer a different picture", () => {

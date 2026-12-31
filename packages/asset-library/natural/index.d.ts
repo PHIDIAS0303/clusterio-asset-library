@@ -57,9 +57,9 @@ export interface TreeLayer extends Omit<LayerStyle, "tint"> {
   readonly tint: LayerStyle["tint"] | null;
 }
 
-export type TreeGapReason = SelectionGap | "missing-part" | "missing-tree-stage" | "invalid-tree-stage"
+export type TreeGapReason = SelectionGap | "missing-prototype" | "missing-part" | "missing-tree-stage" | "invalid-tree-stage"
   | "missing-tree-color" | "invalid-tree-color" | "invalid-palette" | "missing-gray-stage" | "invalid-gray-stage"
-  | "unverified-leaf-tint" | "unverified-gray-stage";
+  | "unverified-leaf-tint";
 
 export interface TreePicture {
   /** Covers offline selection of static color artwork only. */

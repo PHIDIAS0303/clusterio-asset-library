@@ -266,6 +266,13 @@ export async function deposit(prototype: Record<string, unknown>, state: Natural
   return {pieces, randomizeVisualPosition};
 }
 
+export async function pinnedTree(snapshot: import("@solarcloud7/clusterio-asset-library").ServiceSnapshot, state: TreeState) {
+  if (!snapshot.getTreePictures) return;
+  const [tree] = await snapshot.getTreePictures([{type: "tree", name: "sapling", state}]);
+  if (!tree.complete) return tree.gaps;
+  return Promise.all(tree.layers.map(layer => layer.image.toPNG()));
+}
+
 export function treeSources(prototype: Record<string, unknown>, state: TreeState) {
   const picture = treePicture(prototype, state);
   const gaps: TreeGapReason[] = picture.gaps.map(gap => gap.reason);

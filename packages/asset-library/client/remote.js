@@ -54,15 +54,56 @@ function naturalAnswer(row, {state}) {
       !Array.isArray(row.gaps) || !Array.isArray(row.layers) || row.layers.length > 1 ||
       row.complete !== (row.gaps.length === 0)) return false;
   if (!row.layers.length) return !row.complete;
-  const layer = row.layers[0], {source, region} = layer ?? {};
+  const layer = row.layers[0];
   if (layer?.role !== "body" || !["stages.sheet", "stages.layers[0]"].includes(layer.path) || layer.renderLayer !== "resource" ||
       typeof layer.randomizeVisualPosition !== "boolean" || !row.gaps.every(gap => gap?.part === "effect")) return false;
   return Number.isInteger(row.state.amount) && row.state.amount > 0 && row.state.amount <= 0xffffffff &&
     Number.isInteger(row.state.graphicsVariation) && row.state.graphicsVariation > 0 &&
-    typeof layer.filename === "string" && layer.filename && layer.filename === source?.path && region &&
+    validCell(layer);
+}
+
+function validCell(layer) {
+  const {source, region} = layer ?? {};
+  return typeof layer.filename === "string" && layer.filename && layer.filename === source?.path && region &&
     [region.left, region.top, region.width, region.height].every(Number.isSafeInteger) &&
     region.left >= 0 && region.top >= 0 && region.width > 0 && region.height > 0 &&
     region.left + region.width <= source.width && region.top + region.height <= source.height;
+}
+
+const treeFields = ["graphicsVariation", "treeStageIndex", "treeColorIndex", "treeGrayStageIndex"];
+function treeAnswer(row, {state}) {
+  const {layers, gaps, excluded, complete} = row;
+  const text = value => typeof value === "string" && value.length > 0;
+  if (row.type !== "tree" || !row.state || typeof row.state !== "object" || Array.isArray(row.state) ||
+      !Object.keys(row.state).every(key => treeFields.includes(key)) ||
+      treeFields.some(key => row.state[key] !== state?.[key]) ||
+      !Array.isArray(gaps) || !Array.isArray(excluded) || !Array.isArray(layers) ||
+      !gaps.every(g => ["tree", "picture", "trunk", "leaves", "effect"].includes(g?.part) && text(g.field) && text(g.reason)) ||
+      !excluded.every(e => text(e?.path) && ["shadow", "normal-map", "reflection", "leafless"].includes(e.reason)) ||
+      complete !== (gaps.length === 0)) return false;
+  if (!layers.length) return !complete;
+  const {graphicsVariation, treeStageIndex: stage, treeColorIndex: color, treeGrayStageIndex: gray} = row.state;
+  if (!Number.isSafeInteger(graphicsVariation) || graphicsVariation < 1 || layers.length > 2) return false;
+  const index = graphicsVariation - 1;
+  if (layers[0]?.part === "picture") {
+    if (layers.length !== 1 || layers[0].path !== "pictures[" + index + "]" || excluded.length) return false;
+    if (complete && (stage != null && stage !== 1 || color != null && color !== 1 || gray != null && gray !== 0)) return false;
+  } else {
+    // Missing originals may leave either part available. A complete leafy tree needs both.
+    const leafy = [1, 2, 3].includes(stage);
+    if (layers.length === 2 && (layers[0]?.part !== "trunk" || layers[1]?.part !== "leaves")) return false;
+    if (layers.some(l => (l?.part !== "trunk" && !(leafy && l?.part === "leaves")) ||
+      l.path !== "variations[" + index + "]." + l.part)) return false;
+    if (complete && (leafy ? layers.length !== 2 : stage !== 4)) return false;
+    if (layers.some(l => l.part === "leaves" && l.tint !== null) &&
+        (!Number.isSafeInteger(color) || color < 1 || !Number.isSafeInteger(gray) || gray < 0 || gray > 15)) return false;
+    const leafless = excluded.some(e => e.reason === "leafless");
+    if (leafless && stage !== 4 || complete && stage === 4 && !leafless) return false;
+  }
+  return layers.every(l => l.role === "body" && l.blend === "normal" && validCell(l) &&
+    Number.isFinite(l.scale) && l.scale > 0 && Array.isArray(l.shift) && l.shift.length === 2 && l.shift.every(Number.isFinite) &&
+    (l.tint === null ? l.part === "leaves" && gaps.some(g => g.part === "leaves") :
+      Array.isArray(l.tint) && l.tint.length === 4 && l.tint.every(c => Number.isFinite(c) && c >= 0 && c <= 1)));
 }
 
 // An older service lacks what newer callers ask for. It would ignore a size limit and return the full image.
@@ -174,6 +215,11 @@ function pinned(io, info, current, report, options) {
     return output;
   }
   const getMachines = queries => pictures("machines", queries, () => true);
+  async function getTreePictures(queries) {
+    if (Array.isArray(queries) && queries.some(q => treeFields.some(key =>
+      q?.state?.[key] != null && !Number.isFinite(q.state[key])))) throw invalid("Invalid tree state");
+    return pictures("trees", queries, treeAnswer);
+  }
   async function getNaturalPictures(queries) {
     // JSON would turn a non-finite observation into a missing observation.
     if (Array.isArray(queries) && queries.some(q => [q?.state?.amount, q?.state?.graphicsVariation]
@@ -266,7 +312,7 @@ function pinned(io, info, current, report, options) {
   }
   return Object.freeze({
     name, revision, identity: generation, packId, definitionIdentity: info.definitionIdentity,
-    batch: queries => batch(queries), railProfile, getBelts, getPipes, getVehicles, getMachines, getNaturalPictures,
+    batch: queries => batch(queries), railProfile, getBelts, getPipes, getVehicles, getMachines, getNaturalPictures, getTreePictures,
     getIcon, getIcons, getNativeIcon, listIcons, getInventory, getIconMenu, isCurrent,
     async assertCurrent() { if (!await isCurrent()) throw failure("STALE", "Stale asset snapshot"); },
     async getSignalIcon(signal) { return getIcon(signalQuery(signal)); },
