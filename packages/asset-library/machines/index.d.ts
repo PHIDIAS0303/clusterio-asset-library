@@ -56,6 +56,11 @@ export type RecipeTint = (typeof recipeTints)[number];
 export const applyTints: readonly ["resource-color", "input-fluid-base-color", "input-fluid-flow-color", "status", "visual-state-color"];
 export type ApplyTint = (typeof applyTints)[number];
 
+type RGBA = readonly [number, number, number, number];
+/** Normal runtime mask over a background. Both pixels and the result are premultiplied RGBA.
+ * Supply the observed force color unchanged. All channels are in [0, 1]. */
+export declare function blendForceMask(background: RGBA, mask: RGBA, forceColor: RGBA): [number, number, number, number];
+
 /**
  * What the application knows about a pipe connection: `connected` to a neighbour, `open`, or `unused`. Factorio takes a
  * fluid box away while the machine has no use for it, such as one that the recipe doesn't need or that of a drill on dry ore.
@@ -85,6 +90,9 @@ export interface MachineOptions {
   ghost?: boolean;
   /** With connections, true reports that the reactor has no neighbor links. */
   fusionDisconnected?: boolean;
+  /** Observed temperature in °C and whether any heat port is connected. Omit when unknown.
+   * Only cold, disconnected idle exchangers and unturned reactors are supported. */
+  heat?: {temperature: number; connected: boolean};
   /** Omit when unknown. Present and unknown both retain the resource-color requirement. */
   resourceTarget?: "present" | "absent" | "inapplicable";
   /** Defaults to 64, the size of most original pictures. */

@@ -155,6 +155,7 @@ that doesn't exist, returns no layers, and `gaps` only says why.
 | `ghost` | Pass `true` for a planned building. Returns `unsupported-ghost` and no layers |
 | `resourceTarget` | Pass `"present"` for a known target, `"absent"` for an observed empty target or `"inapplicable"` when there is no mining interface. Omit when unknown |
 | `fusionDisconnected` | With `connections`, pass `true` only for an isolated fusion reactor with no neighbor links |
+| `heat` | Observed `{temperature, connected}` in °C with a boolean for any heat neighbor. Omit when unknown |
 | `pixelsPerTile` | The size of the output. The default is 64, like most original pictures |
 | `frame` | Steps since the start of the animation, from 0. Each layer starts over after its own `frames` steps |
 | `active` | `true` shows the running instead of the idle animation. Effects such as smoke and fire stay excluded |
@@ -183,6 +184,14 @@ Colors that depend on the game stay yours. A layer with `applyTint`, `recipeTint
 apply it. When a color or its source is unknown, draw only the resolved layers, report
 the missing input and keep the picture incomplete. Never substitute white.
 
+For a normal `runtimeTint` mask without overlay, use
+`blendForceMask(background, mask, forceColor)` from the machines entry point.
+Supply premultiplied background and mask pixels and the observed force RGBA
+unchanged, all in the range 0–1. The result is premultiplied. Multiply mask
+RGBA by force RGBA component by component, then blend with factors `ONE` and
+`ONE_MINUS_SRC_ALPHA`. Multiplying RGB by force alpha again darkens translucent
+colors. Keep RGB values above alpha until the blend.
+
 For a drill with a known ore, multiply the layer's RGBA tint by the ore color
 component by component. An unknown target keeps the same color requirement.
 An observed empty target excludes that visual as `no-resource`. An assembler
@@ -199,6 +208,14 @@ ammo turret with named eight-way pictures uses the exact heading of both the bas
 and folded animation. The ammo cell stays parked at step zero. Supply the force
 color for both masks. Charge effects, indicators and attack phases are excluded.
 A missing heading is a gap. Attacking and rotated-sheet turrets remain unsupported.
+
+For an idle heat exchanger or reactor with no heat neighbors, pass the measured
+state, for example `heat: {temperature: 15, connected: false}`. Below the
+prototype's minimum glow temperature, an exchanger uses ordinary `pipe_covers`
+one tile outside each port. A reactor or heating tower uses the disconnected
+patches in connection order. Connected, glowing, active, flipped and rotated
+reactor poses remain unverified and report gaps. Leave out `heat` to exclude
+heat connections. Fluid `connections` are independent.
 
 The doors of a silo are closed and the slots of a beacon are empty. A tower's
 parked arm needs joint angles, 3D projection and telescoping crops. There is no

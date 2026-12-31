@@ -16,7 +16,7 @@ import {color, layerRole, pictureBounds, specialEffect} from "../images/layers.j
 
 export {pictureBounds} from "../images/layers.js";
 export {drawingOrder, renderLayers} from "./order.js";
-export {applyTints, recipeTints} from "./tints.js";
+export {applyTints, blendForceMask, recipeTints} from "./tints.js";
 export {connectionStates} from "./connections.js";
 export {machineDirections} from "./idle.js";
 export {exclusionReasons, gapReasons} from "./reasons.js";
