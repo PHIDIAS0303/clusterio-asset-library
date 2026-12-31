@@ -130,6 +130,23 @@ test("tree source cells, exclusions and incomplete colors match their types", as
   assert.deepEqual(problems([["Awaited<ReturnType<NonNullable<library.ServiceSnapshot[\"getTreePictures\"]>>>", trees]]), []);
 });
 
+test("plant recipes carry a revision, typed data maps and incomplete observations", async t => {
+  const snapshot = await openBelts(t);
+  const state = {graphicsVariation: 1, treeStageIndex: 1, treeGrayStageIndex: 0, treeColorIndex: 1};
+  const plants = await snapshot.getPlantPictures([
+    {type: "plant", name: "sprout", state: {...state, ticksUntilGrown: 50}},
+    {type: "plant", name: "sprout", state: {...state, ticksUntilGrown: -1}},
+    {type: "plant", name: "sprout", state},
+    {type: "plant", name: "missing"},
+  ]);
+  assert.equal(plants[0].revision, snapshot.revision);
+  assert.equal(plants[0].inputs[3].part, "growth_warp");
+  assert.ok(plants[1].complete && plants[1].inputs.length === 2);
+  assert.equal(plants[2].gaps[0].reason, "missing-growth-time");
+  assert.equal(plants[3].gaps[0].reason, "missing-prototype");
+  assert.deepEqual(problems([["Awaited<ReturnType<NonNullable<library.ServiceSnapshot[\"getPlantPictures\"]>>>", plants]]), []);
+});
+
 test("the pictures of machines match their types", async t => {
   const snapshot = await openBelts(t), query = {type: "storage-tank", name: "storage-tank", options: {connections: {"fluid_box.pipe_connections[0]": "open"}}};
   const machines = await snapshot.getMachines([query, {type: "storage-tank", name: "none"}]);

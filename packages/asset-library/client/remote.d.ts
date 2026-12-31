@@ -1,6 +1,6 @@
 import type {BeltLayer, BeltTable} from "../belts/index.js";
 import type {MachineLayer, MachineOptions, MachinePicture} from "../machines/index.js";
-import type {NaturalLayer, NaturalPicture, NaturalState, TreeLayer, TreePicture, TreeState} from "../natural/index.js";
+import type {NaturalLayer, NaturalPicture, NaturalState, PlantInput, PlantPicture, PlantState, TreeLayer, TreePicture, TreeState} from "../natural/index.js";
 import type {LayerStyle, PipePicture, Region} from "../pipes/index.js";
 import type {Columns1, Dir16, RailProfile} from "../rails/index.js";
 import type {AssetErrorCode, AssetImage, AssetReader, DefinitionIdentity, IconEntry, IconMenu, IconQuery, ModPin, ServicePart, Signal} from "../index.js";
@@ -208,6 +208,13 @@ export interface TreeResult extends Omit<TreePicture, "layers"> {
   readonly layers: readonly (TreeLayer & WithSheet)[];
 }
 
+export interface PlantQuery { type: "plant"; name: string; state?: PlantState }
+export interface PlantResult extends Omit<PlantPicture, "inputs"> {
+  readonly revision: string;
+  readonly type: "plant"; readonly name: string; readonly state: Readonly<PlantState>;
+  readonly inputs: readonly (PlantInput & {readonly source: OriginalSheet})[];
+}
+
 export interface ServiceSnapshot extends ServiceReader {
   /** Group and subgroup order with concrete prototype references. Undefined on older services. */
   getIconMenu?(categories: readonly string[]): Promise<IconMenu | undefined>;
@@ -231,6 +238,8 @@ export interface ServiceSnapshot extends ServiceReader {
   getNaturalPictures?(queries: readonly NaturalQuery[]): Promise<readonly NaturalResult[]>;
   /** Static tree cells in request order. A leaf cell may have a known region but an unresolved tint. */
   getTreePictures?(queries: readonly TreeQuery[]): Promise<readonly TreeResult[]>;
+  /** Supply each result and this snapshot to renderPlant for native RGBA layers. */
+  getPlantPictures?(queries: readonly PlantQuery[]): Promise<readonly PlantResult[]>;
   /** Explicitly request ground rail data. The first request may run a private measurement. */
   railProfile(): Promise<RailProfile & {definitionIdentity: DefinitionIdentity}>;
   /** Both checks contact the service. A failed connection rejects. */

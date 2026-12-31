@@ -1,0 +1,89 @@
+import {paintPlant} from "./plant-pixels.js";
+import {plantParts, validGrowth} from "./plants.js";
+
+function rgba(data, width, height) {
+  return (data instanceof Uint8Array || data instanceof Uint8ClampedArray) && data.length === 4 * width * height;
+}
+
+function visible(rgba) {
+  for (let i = 3; i < rgba.length; i += 4) if (rgba[i]) return true;
+  return false;
+}
+
+// Read one sheet once per picture, even when several maps use the same file.
+function offlineReader(sources) {
+  const files = new Map();
+  async function read(filename) {
+    const image = await sources.getTexture(filename);
+    if (!image) return;
+    return {width: image.width, height: image.height, data: await image.toRGBA()};
+  }
+  return async ({filename, region}) => {
+    if (!files.has(filename)) files.set(filename, read(filename));
+    const file = await files.get(filename);
+    if (!file) return;
+    const {left, top, width, height} = region;
+    if (left + width > file.width || top + height > file.height || !rgba(file.data, file.width, file.height)) return null;
+    const pixels = new Uint8Array(4 * width * height);
+    for (let y = 0; y < height; y++) {
+      const offset = ((top + y) * file.width + left) * 4;
+      pixels.set(file.data.subarray(offset, offset + 4 * width), 4 * width * y);
+    }
+    return pixels;
+  };
+}
+
+async function cells(picture, sources) {
+  const {inputs, revision} = picture;
+  if (revision !== undefined) {
+    if (revision !== sources?.revision || typeof sources.batch !== "function") {
+      throw new TypeError("Use the service snapshot for this plant revision");
+    }
+    const rows = await sources.batch(inputs.map(({source, region}) =>
+      ({kind: "region", path: source.path, sha256: source.sha256, region})));
+    return Promise.all(rows.map(row => row.layers[0]?.image.toRGBA()));
+  }
+  const read = typeof sources === "function" ? sources : offlineReader(sources);
+  return Promise.all(inputs.map(input => read(input)));
+}
+
+// The same straight-alpha crops feed the renderer from a local reader, a
+// browser's own texture cache or the service's revision-pinned region API.
+export async function renderPlant(picture, sources) {
+  const {inputs, growth} = picture;
+  const gaps = [...picture.gaps];
+  if (!validGrowth(growth)) {
+    if (!gaps.length) gaps.push({part: "plant", field: "growth", reason: "invalid-growth"});
+    return {complete: false, layers: [], gaps};
+  }
+  if (picture.complete) {
+    const leafy = !picture.excluded.some(e => e.reason === "leafless");
+    const required = plantParts(growth.ticksUntilGrown > 0, leafy);
+    for (const part of required) {
+      if (!inputs.some(i => i.part === part)) gaps.push({part, field: "inputs", reason: "missing-part"});
+    }
+    if (inputs.length !== required.length || inputs.some((input, i) => input.part !== required[i])) {
+      if (!gaps.length) gaps.push({part: "plant", field: "inputs", reason: "unsupported-layout"});
+      return {complete: false, layers: [], gaps};
+    }
+  }
+  if (!inputs.length) return {complete: false, layers: [], gaps};
+  const bytes = await cells(picture, sources);
+  const pixels = new Map();
+  for (const [i, input] of inputs.entries()) {
+    const {width, height} = input.region;
+    if (!rgba(bytes[i], width, height)) {
+      gaps.push({part: input.part, field: input.path, reason: bytes[i] === undefined ? "missing-file" : "invalid-geometry"});
+    } else {
+      if ((input.part === "trunk" || input.part === "leaves") && !visible(bytes[i])) {
+        gaps.push({part: input.part, field: input.path, reason: "empty-artwork"});
+      }
+      pixels.set(input.part, bytes[i]);
+    }
+  }
+  const layers = paintPlant(inputs, pixels, growth);
+  if (!gaps.length && !layers.some(l => visible(l.rgba))) {
+    gaps.push({part: "plant", field: "layers", reason: "empty-artwork"});
+  }
+  return {complete: picture.complete && !gaps.length, layers, gaps};
+}

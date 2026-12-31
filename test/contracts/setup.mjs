@@ -9,6 +9,7 @@ import {listen, openService} from "../../packages/service/src/index.js";
 import {fixtureSources} from "../fixtures/open-chat-relay.mjs";
 import {emitDump, image, installation} from "../fixtures/installation.mjs";
 import {prototypes, scenario} from "../fixtures/lifecycle.mjs";
+import {plant} from "../fixtures/plant.mjs";
 
 // A service with the generated mod of the Chat Relay contract.
 export async function open(t, options) {
@@ -77,6 +78,7 @@ export async function openBelts(t, {start = listen, connect = AssetLibrary.conne
   const locomotive = {type: "locomotive", name: "locomotive", joint_distance: 4, wheels: turned,
     pictures: {rotated: {layers: [turned.rotated, {...turned.rotated, filename: "__base__/none.png", apply_runtime_tint: true}]}}};
   const service = await openService({...f.options, run: (binary, args, {cwd}) => emitDump(cwd, {...prototypes(), pipe: {pipe: {pictures}}, "storage-tank": {"storage-tank": tank},
+    plant: {sprout: plant(filename)},
     tree: {sapling: {type: "tree", colors: [[0, 180, 0]], variations: [{trunk: {filename, size: 1},
       leaves: {filename, size: 1, frame_count: 3}, shadow: {frame_count: 4}}]},
       dry: {type: "tree", pictures: [{filename, size: 1}]}},

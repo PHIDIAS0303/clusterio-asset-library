@@ -38,6 +38,7 @@ Request and Answer name a definition in the schema. Path values follow the same 
 | GET | `revisions/{revision}/vehicles` | — | `vehicles` | Every kind of locomotive and wagon: its prototype, the input of `vehiclePicture`, and the original files of all its pictures. `gaps` of a row name the definitions that can't be drawn, and their unusable files are left out |
 | POST | `revisions/{revision}/machines` | `machineQueries` | `machines` | One to 256 of `{type, name, options?}`. The answers of `machinePicture` in request order, each layer with its original sheet. An option it doesn't know is a gap |
 | POST | `revisions/{revision}/trees` | `treeQueries` | `trees` | One to 256 of `{type: "tree", name, state?}`. Returns [static tree parts](../packages/asset-library/README.md#nauvis-trees) in request order with the observed state and original sheet descriptors. |
+| POST | `revisions/{revision}/plants` | `plantQueries` | `plants` | One to 256 of `{type: "plant", name, state?}`. Returns [plant inputs](../packages/asset-library/README.md#plants) and growth parameters in request order for the shared renderer. |
 | POST | `revisions/{revision}/natural` | `naturalQueries` | `natural` | One to 256 of `{type: "resource", name, state?}`. Returns [solid ore](../packages/asset-library/README.md#solid-ore) and, with `?wells=true`, [fluid well](../packages/asset-library/README.md#fluid-wells) pictures in request order with the observed state and original sheet descriptors. |
 | GET | `revisions/{revision}/images/{sha256}` | — | PNG | Exact prepared PNG. Include `?original=…` for the verified source path of an original |
 | GET | `events` | — | `change` | An answer that stays open and [says what changed](#changes) |
@@ -94,6 +95,14 @@ omitted or null. A row can expose a valid trunk and a leaf rectangle with `tint:
 color is unknown. Check `gaps` before drawing. `excluded` lists intentionally omitted parts, including
 normal maps, shadows and reflections. Request crops on the returned revision through `batch`.
 Older services have no tree route. Their resource and original requests remain unchanged.
+
+For `plants`, supply the same variation, leaf stage, palette and gray observations plus `ticksUntilGrown`.
+The caller subtracts the observation tick from the observed maturity tick. Zero or less means mature.
+Omitted or null observations can leave gaps. The response repeats the requested state and revision.
+Each row contains `inputs`, `growth`, `complete`, `gaps` and `excluded`. Color cells and growth maps are
+inputs to `renderPlant`. A complete row means all required selections and source rectangles are available.
+Render it with the same snapshot to fetch the original regions through `batch` and check the returned pixels.
+The service stores no clock or placement. An older service can lack this route.
 
 For `natural`, send the amount and one-based graphics variation of a single deposit in `state`.
 The only state fields are `amount` and `graphicsVariation`. Both accept numbers or null and both may be omitted.

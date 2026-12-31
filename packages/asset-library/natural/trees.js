@@ -17,7 +17,7 @@ function frameProblem(sprite, count) {
 // Nauvis leaf color is an HSV adjustment, including a round trip at gray
 // stage zero. Preserve single precision through the conversion: flooring a
 // channel after converting in double precision can select a different byte.
-function leafTint(rgba, gray) {
+export function leafTint(rgba, gray) {
   const f = Math.fround;
   const [r, g, b] = rgba.map(f);
   const v = Math.max(r, g, b), delta = f(v - Math.min(r, g, b));
@@ -40,7 +40,7 @@ function leafTint(rgba, gray) {
   return [...result.map(c => Math.floor(f(c * 255)) / 255), 1];
 }
 
-function paletteColor(colors, index, gap) {
+export function paletteColor(colors, index, gap) {
   if (!Array.isArray(colors) || !colors.length) return gap("leaves", "colors", "invalid-palette");
   if (!positive(index) || index > colors.length) {
     return gap("leaves", "treeColorIndex", index == null ? "missing-tree-color" : "invalid-tree-color");

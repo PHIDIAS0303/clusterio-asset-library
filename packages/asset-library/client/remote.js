@@ -3,6 +3,7 @@ import {pipeRuleVersion} from "../pipes/index.js";
 import {vehicleRuleVersion} from "../vehicles/index.js";
 import {format, isDeepStrictEqual} from "node:util";
 import {profileGap} from "../rails/index.js";
+import {plantAnswer, validPlantQuery} from "./plants.js";
 import {digest, iconLimit} from "../reader/internal.js";
 import {iconQuery, signalQuery} from "../reader/selection.js";
 import {uniqueIcons} from "../images/core.js";
@@ -201,7 +202,7 @@ function pinned(io, info, current, report, options) {
   const getVehicles = () => table("vehicles", vehicleRuleVersion, vehicle => ({...vehicle,
     files: Object.fromEntries(withImages(vehicle.files.map(source => ({source}))).map(file => [file.source.path, file]))}));
 
-  async function pictures(kind, queries, matches, search = "") {
+  async function pictures(kind, queries, matches, search = "", attach = row => ({...row, layers: withImages(row.layers)})) {
     if (!Array.isArray(queries)) throw invalid("Expected a list of " + kind);
     const output = [];
     for (let i = 0; i < queries.length; i += batchSize) {
@@ -210,11 +211,16 @@ function pinned(io, info, current, report, options) {
           !answer.rows.every((row, i) => row?.type === slice[i].type && row.name === slice[i].name && matches(row, slice[i]))) {
         throw conflict("Unexpected " + kind + " answer");
       }
-      output.push(...answer.rows.map(row => ({...row, layers: withImages(row.layers)})));
+      output.push(...answer.rows.map(attach));
     }
     return output;
   }
   const getMachines = queries => pictures("machines", queries, () => true);
+  async function getPlantPictures(queries) {
+    if (!Array.isArray(queries) || !queries.every(validPlantQuery)) throw invalid("Invalid plant query");
+    const originals = new Map();
+    return pictures("plants", queries, (row, query) => plantAnswer(row, query, originals), "", row => ({...row, revision}));
+  }
   async function getTreePictures(queries) {
     if (Array.isArray(queries) && queries.some(q => treeFields.some(key =>
       q?.state?.[key] != null && !Number.isFinite(q.state[key])))) throw invalid("Invalid tree state");
@@ -312,7 +318,7 @@ function pinned(io, info, current, report, options) {
   }
   return Object.freeze({
     name, revision, identity: generation, packId, definitionIdentity: info.definitionIdentity,
-    batch: queries => batch(queries), railProfile, getBelts, getPipes, getVehicles, getMachines, getNaturalPictures, getTreePictures,
+    batch: queries => batch(queries), railProfile, getBelts, getPipes, getVehicles, getMachines, getNaturalPictures, getTreePictures, getPlantPictures,
     getIcon, getIcons, getNativeIcon, listIcons, getInventory, getIconMenu, isCurrent,
     async assertCurrent() { if (!await isCurrent()) throw failure("STALE", "Stale asset snapshot"); },
     async getSignalIcon(signal) { return getIcon(signalQuery(signal)); },

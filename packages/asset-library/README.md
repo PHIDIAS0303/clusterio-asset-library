@@ -211,6 +211,71 @@ if (snapshot.getTreePictures) {
 A client connected to an older service receives `INCOMPATIBLE_SERVICE` for the tree request.
 Resource queries still use `getNaturalPictures`. Original and region requests keep their existing behavior.
 
+## Plants
+
+Plant rendering is experimental. It produces a still image at a local pixel origin with no wind.
+An intact recipe and readable color layers can still differ from a game screenshot at texture
+boundaries. Frame timing, the alignment of the subject and the game's texture atlas can affect
+which pixels are sampled. `complete` describes coverage of the requested inputs and effects.
+
+Use `plantPicture` to select the inputs for one plant and `renderPlant` to draw its color layers.
+The caller supplies an observation from the same pack as the prototype. Subtract the sample tick
+from the plant's observed maturity tick, including any change to that deadline. A positive
+`ticksUntilGrown` selects growth. Zero and negative values select mature artwork. An unknown
+deadline leaves the picture incomplete. Juveniles require the stock growth exponent of 1.
+Other exponents report `unsupported-growth` without selecting mature art.
+
+```js
+import {AssetLibrary} from "@solarcloud7/clusterio-asset-library";
+import {plantPicture, renderPlant} from "@solarcloud7/clusterio-asset-library/natural";
+
+const state = {
+  graphicsVariation: 1, treeStageIndex: 1, treeColorIndex: 1, treeGrayStageIndex: 0,
+  ticksUntilGrown: tickGrown - sampleTick,
+};
+const sources = await AssetLibrary.openSources(roots);
+try {
+  const picture = plantPicture(prototype, state);
+  const result = await renderPlant(picture, sources);
+  if (result.complete) {
+    for (const {part, width, height, shift, scale, rgba} of result.layers) {
+      console.log(part, width, height, shift, scale, rgba.byteLength);
+    }
+  } else console.warn(result.gaps);
+} finally {
+  await sources.close();
+}
+```
+
+The renderer reads the selected rectangles in `picture.inputs`. The warp and opacity maps
+are data. Only the returned `layers` are drawable. Each contains fresh, row-major straight-alpha
+RGBA bytes at native resolution. Apply the supplied shift in tiles and scale once, in layer
+order. The renderer has already applied tint and growth. Shadows, normal maps and reflections
+are excluded. Early stages can have an empty canopy. A hidden canopy still requires its original
+artwork and reveal map. An observed leafless stage needs neither. Script-driven effects with
+unknown state produce an explicit gap.
+
+For a browser or an application with its own cache, pass a function in place of `sources`.
+It receives one input including `filename` and `region` and returns the untinted cropped RGBA
+bytes as a `Uint8Array` or `Uint8ClampedArray`, or `undefined` for a missing file. An async
+function works too. Keep the original rectangles cached separately from the rendered results
+so different ages can reuse them.
+
+On a service snapshot, request plant metadata in batches. Pass each row and the same snapshot to
+the shared renderer. It fetches the pinned source regions through the existing region cache.
+
+```js
+if (snapshot.getPlantPictures) {
+  const [picture] = await snapshot.getPlantPictures([{type: "plant", name: "jellystem", state}]);
+  const result = await renderPlant(picture, snapshot);
+  if (!result.complete) console.warn(result.gaps);
+}
+```
+
+Selection checks the prototype and observations. The service also checks file identity and
+bounds. Always check the rendered result for missing or empty artwork. An older service can
+return `INCOMPATIBLE_SERVICE` for plant requests. Tree, resource and original requests are unchanged.
+
 ## Errors, missing artwork and tests
 
 Each error of a connection has a stable `code`, such as `SELECTION_UNAVAILABLE` with the `phase` and `reason`. On a controller connection, `await pack.status()` says why a pack has no artwork. `onError` hears of an outage once, and `onRestored` when it is over. The [consumer guide](https://github.com/solarcloud7/clusterio-asset-library/blob/main/docs/consumers/integrating.md) lists the codes and states.

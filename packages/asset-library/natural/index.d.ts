@@ -75,3 +75,66 @@ export interface TreePicture {
 
 /** Select static tree source cells offline. Check gaps before using a partial picture. */
 export function treePicture(prototype: Readonly<Record<string, unknown>>, state?: TreeState): TreePicture;
+
+export interface PlantState extends TreeState {
+  /** Observed maturity tick minus the observation tick. Zero and negative values are mature. */
+  ticksUntilGrown?: number | null;
+}
+
+export type PlantPart = "mound" | "trunk" | "leaves";
+export type PlantMap = "growth_warp" | "trunk_warp" | "trunk_alpha" | "harvest_warp" | "harvest_alpha";
+
+/** One original source rectangle. Data maps must never be painted as color layers. */
+export interface PlantInput extends LayerStyle {
+  readonly role: "body";
+  readonly part: PlantPart | PlantMap;
+  readonly path: string;
+  readonly filename: string;
+  readonly region: Region;
+}
+
+export type PlantGapReason = TreeGapReason | "invalid-growth" | "missing-growth-time" | "invalid-growth-time"
+  | "unsupported-growth" | "unverified-script-effect" | "empty-artwork";
+
+export interface PlantPicture {
+  /** Selection is complete. renderPlant checks that the required pixels can actually be read. */
+  readonly complete: boolean;
+  readonly inputs: readonly PlantInput[];
+  readonly growth: {
+    readonly growthTicks: number;
+    readonly ticksUntilGrown: number;
+    readonly progressExponent: 1;
+    readonly leafFrames: 1 | 3;
+  } | null;
+  readonly gaps: readonly {
+    readonly part: PlantInput["part"] | "plant" | "effect";
+    readonly field: string;
+    readonly reason: PlantGapReason;
+  }[];
+  readonly excluded: TreePicture["excluded"];
+}
+
+export interface RenderedPlant {
+  /** All required sources were present and the resulting picture contains visible artwork. */
+  readonly complete: boolean;
+  readonly gaps: PlantPicture["gaps"];
+  readonly layers: readonly {
+    readonly part: PlantPart;
+    readonly width: number;
+    readonly height: number;
+    readonly scale: number;
+    readonly shift: LayerStyle["shift"];
+    /** Fresh, row-major, straight-alpha RGBA. Growth and tint have already been applied. */
+    readonly rgba: Uint8Array;
+  }[];
+}
+
+type PlantBytes = Uint8Array | Uint8ClampedArray | undefined;
+/** Read just the requested cell, without tint, scaling or a background. */
+export type ReadPlantRegion = (input: PlantInput) => PlantBytes | Promise<PlantBytes>;
+
+export function plantPicture(prototype: Readonly<Record<string, unknown>>, state?: PlantState): PlantPicture;
+export function renderPlant(picture: PlantPicture & {readonly revision?: never},
+  sources: Pick<import("../index.js").AssetSources, "getTexture"> | ReadPlantRegion): Promise<RenderedPlant>;
+export function renderPlant(picture: import("../index.js").PlantResult,
+  snapshot: import("../index.js").ServiceSnapshot): Promise<RenderedPlant>;
