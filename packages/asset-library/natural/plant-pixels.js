@@ -3,7 +3,7 @@
 const clamp = v => Math.min(1, Math.max(0, v));
 // Only the initial deformation has a dead zone. The trunk and harvest
 // offsets continue to track the remaining lifetime through maturity.
-const initial = factor => clamp((factor - 0.1) / 0.9);
+const initial = factor => clamp(1.111 * factor - 0.111);
 
 // The atlas trims each color part independently before applying its offsets.
 // The aligned rectangle, including transparent padding, is the shader's UV domain.
@@ -23,7 +23,7 @@ function bounds(bytes, width, height) {
   top -= top % 4;
   right = Math.min(width, Math.ceil(right / 4) * 4);
   bottom = Math.min(height, Math.ceil(bottom / 4) * 4);
-  return {left, top, width: right - left, height: bottom - top, stride: width};
+  return {left, top, width: right - left, height: bottom - top, stride: width, rows: height};
 }
 
 function texel({left, top, width, height, stride}, u, v, level) {
@@ -50,13 +50,15 @@ function mean(a, b, c, d) {
 
 // Generate lower levels only when a quad needs them. Average premultiplied
 // color, but read the data channels of the deformation and reveal maps as-is.
-function texture(data, box, color = false) {
+function texture(data, box, kind = "mask") {
+  const warp = kind === "warp";
   let {width, height, stride} = box;
   let start = box.top * stride + box.left;
-  const levels = [data];
+  const levels = [warp ? warpBlocks(data, width, height) : data];
+  let previous = levels[0];
   return level => {
     while (levels.length <= level) {
-      const src = levels.at(-1), premultiply = color && levels.length === 1;
+      const src = previous, premultiply = kind === "color" && levels.length === 1;
       const w = Math.ceil(width / 2), h = Math.ceil(height / 2);
       // UV 1 samples the replicated edge beyond the last block. Build that
       // column and row separately, filtering only along the other axis.
@@ -78,7 +80,10 @@ function texture(data, box, color = false) {
           }
         }
       }
-      levels.push(out);
+      // The next filter uses the average before the new block encoding.
+      // In a standalone cell the four-texel border reduces to two, then one.
+      previous = out;
+      levels.push(warp ? warpBlocks(out, w + 1, h + 1, 4 >> levels.length) : out);
       start = 0;
       stride = w + 1;
       width = w;
@@ -88,16 +93,66 @@ function texture(data, box, color = false) {
   };
 }
 
+// A warp stores each channel separately in 4 × 4 blocks. Ramps with
+// fixed endpoints give these eight interpolation weights in 256ths.
+// The reveal masks and the color sheets do not use this encoding.
+const weights = [0, 38, 74, 111, 147, 184, 220, 256];
+
+function warpBlocks(data, width, height, offset = 0) {
+  const out = new Uint8Array(data);
+  for (let y = -offset; y < height; y += 4) {
+    const endY = Math.min(y + 4, height);
+    for (let x = -offset; x < width; x += 4) {
+      const endX = Math.min(x + 4, width);
+      for (let channel = 0; channel < 2; channel++) {
+        let min = 255, max = 0;
+        for (let row = Math.max(y, 0); row < endY; row++) for (let col = Math.max(x, 0); col < endX; col++) {
+          const value = data[4 * (width * row + col) + channel];
+          min = Math.min(min, value);
+          max = Math.max(max, value);
+        }
+        const range = max - min;
+        if (range <= 7) continue;
+        for (let row = Math.max(y, 0); row < endY; row++) for (let col = Math.max(x, 0); col < endX; col++) {
+          const i = 4 * (width * row + col) + channel;
+          const index = Math.round((7 * (data[i] - min) + 2) / range);
+          out[i] = min + Math.floor(range * weights[index] / 256);
+        }
+      }
+    }
+  }
+  return out;
+}
+
+// The warp covers the whole variation. A clamped UV of one may reach
+// past the trimmed color box, but never past this variation's own edge.
+function warpTexture(data, {stride, rows}) {
+  return texture(data, {left: 0, top: 0, width: stride, height: rows, stride}, "warp");
+}
+
+function warpTexel({left, top, width, height, stride, rows}, u, v, level) {
+  const step = 1 << level, edge = level ? 1 : 0;
+  const w = Math.ceil(stride / step) + edge, h = Math.ceil(rows / step) + edge;
+  const x = Math.min(w - 1, Math.floor((left + clamp(u) * width) / step));
+  const y = Math.min(h - 1, Math.floor((top + clamp(v) * height) / step));
+  return 4 * (y * w + x);
+}
+
 function span(values, next, size, snap) {
   return snap ? Math.floor(values[next] * size) - Math.floor(values[0] * size) : (values[next] - values[0]) * size;
 }
 
 // Sampling footprint of the current 2 × 2 pixel group in source texels.
+// Neutral stripes switch just past 0.5039 and 0.25195 scale. Use the
+// same boundary for the unwarped and the deformed coordinates.
+function levelFor(area) {
+  return area >= 16 * 63 / 64 ? 2 : area >= 4 * 63 / 64 ? 1 : 0;
+}
+
 function mipLevel({width, height}, u, v, snap = false) {
   const x = span(u, 1, width, snap) ** 2 + span(v, 1, height, snap) ** 2;
   const y = span(u, 2, width, snap) ** 2 + span(v, 2, height, snap) ** 2;
-  const area = Math.max(x, y);
-  return area >= 16 ? 2 : area >= 4 ? 1 : 0;
+  return levelFor(Math.max(x, y));
 }
 
 function layer({part, region, scale, shift}, extent = 1, width = region.width, height = region.height) {
@@ -176,41 +231,44 @@ function deformation({inputs, growth}, pixels, phase) {
   // Subtract the integer ticks before division. Subtracting fractions can
   // put an exact half-pixel on the wrong side of the coverage boundary.
   const extent = clamp((growthTicks - ticksUntilGrown + growthTicks / 10) / growthTicks);
-  let stemBox, trunk;
-  if (pixels.has("trunk") && pixels.has("trunk_warp")) {
+  const first = levelFor(1 / (extent * extent));
+  let stemBox, trunk, warp;
+  if (pixels.has("trunk") && pixels.has("trunk_warp") && pixels.has("growth_warp")) {
     const {width, height} = inputs.find(i => i.part === "trunk").region;
     stemBox = bounds(pixels.get("trunk"), width, height);
-    if (stemBox) trunk = texture(pixels.get("trunk_warp"), stemBox);
+    if (stemBox) {
+      trunk = warpTexture(pixels.get("trunk_warp"), stemBox);
+      // Both parts sample the same encoded variation with different UV bounds.
+      warp = warpTexture(pixels.get("growth_warp"), stemBox)(first);
+    }
   }
   // Effective exponents estimated from independent coordinate ramps.
   // Opposite red and green translations isolate the stem from the bend.
-  const linear = 2 * Math.pow(time, 2.54663);
   const fade = fadeTime(time);
+  const reveal = Math.round(fade * 65535) / 65535;
+  const linear = 2 * Math.pow(reveal, 2.546875);
   return {
-    extent, phase, stemBox, trunk, linear,
+    extent, phase, stemBox, trunk, first, warp, linear,
     horizontal: initial(linear),
-    curve: initial(Math.pow(time, 4.06065)),
+    curve: initial(Math.pow(reveal, 4.06186)),
     // A 16-bit threshold compared to a red byte. 65535 / 255 = 257.
-    threshold: Math.round(fade * 65535) / 257,
+    threshold: reveal * 255,
     moundOpacity: Math.floor(clamp(2 * fade) * 255) / 255,
   };
 }
 
 function growing(input, pixels, transform, gray) {
-  const {extent, phase, stemBox, trunk, linear, horizontal, curve, threshold} = transform;
+  const {extent, phase, stemBox, trunk, first, warp, linear, horizontal, curve, threshold} = transform;
   const {part, region, shift, scale, tint} = input;
   const leaves = part === "leaves", maskPart = leaves ? "harvest_alpha" : "trunk_alpha";
-  if (!trunk || !pixels.has("growth_warp") || !pixels.has(maskPart) || (leaves && !pixels.has("harvest_warp"))) return;
+  if (!trunk || !pixels.has(maskPart) || (leaves && !pixels.has("harvest_warp"))) return;
   const box = leaves ? bounds(pixels.get(part), region.width, region.height) : stemBox;
   if (!box) return;
-  const source = texture(pixels.get(part), box, true), alpha = texture(pixels.get(maskPart), box);
-  const growth = texture(pixels.get("growth_warp"), box);
-  const harvest = leaves && texture(pixels.get("harvest_warp"), box);
+  const source = texture(pixels.get(part), box, "color"), alpha = texture(pixels.get(maskPart), box);
+  const harvest = leaves && warpTexture(pixels.get("harvest_warp"), box);
   const ax = axis(region.width, extent, shift[0], scale, phase?.[0]);
   const ay = axis(region.height, extent, shift[1], scale, phase?.[1]);
   const target = layer(input, extent, ax.length, ay.length);
-  const first = extent <= 0.25 ? 2 : extent <= 0.5 ? 1 : 0;
-  const warp = growth(first);
   const u = new Float64Array(4), v = new Float64Array(4), dx = new Float64Array(4), dy = new Float64Array(4);
   for (let y = -ay.parity; y < target.height; y += 2) {
     const top = ((y + ay.start) * ay.step - box.top) / box.height;
@@ -222,7 +280,7 @@ function growing(input, pixels, transform, gray) {
       for (let i = 0; i < 4; i++) {
         const a = left + (i & 1) * ax.step / box.width, b = top + (i >> 1) * ay.step / box.height;
         if (a >= 0 && a < 1 && b >= 0 && b < 1) draw |= 1 << i;
-        const g = texel(box, a, b, first);
+        const g = warpTexel(box, a, b, first);
         const bend = 1000 * (warp[g + 1] / 255 * curve) ** 2;
         dx[i] = (a - 0.3) * bend;
         dy[i] = (b - 0.8) * bend;
@@ -233,14 +291,14 @@ function growing(input, pixels, transform, gray) {
       // rendering foliage, look up the trunk warp in the stem's own bounds.
       const level = mipLevel(stemBox, u, v), stem = trunk(level);
       for (let i = 0; i < 4; i++) {
-        const t = texel(stemBox, u[i], v[i], level);
+        const t = warpTexel(stemBox, u[i], v[i], level);
         u[i] = clamp(u[i] + (stem[t] / 255 - 0.5) * linear + dx[i]);
         v[i] = clamp(v[i] - (stem[t + 1] / 255 - 0.5) * linear + dy[i]);
       }
       if (harvest) {
         const next = mipLevel(box, u, v), leaf = harvest(next);
         for (let i = 0; i < 4; i++) {
-          const h = texel(box, u[i], v[i], next);
+          const h = warpTexel(box, u[i], v[i], next);
           u[i] = clamp(u[i] + (leaf[h] / 255 - 0.5) * linear);
           v[i] = clamp(v[i] - (leaf[h + 1] / 255 - 0.5) * linear);
         }

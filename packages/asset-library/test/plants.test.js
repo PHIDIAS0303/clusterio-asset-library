@@ -398,6 +398,59 @@ test("the mip filter accumulates in source order before rounding a half-byte", a
   assert.deepEqual([...stem.rgba.subarray(center, center + 4)], [171, 170, 132, 255]);
 });
 
+test("a warp uses independent four-pixel blocks at native and reduced resolution", async () => {
+  const p = gradientPlant([640, 560]);
+  // Each row of blocks spans one more red value. Two corners fix the
+  // endpoints and the remaining samples exercise the interior weights.
+  const warp = plantCell(640, 560, (x, y) => {
+    const range = (y >> 2) + 1, min = (255 - range) >> 1, block = x >> 2;
+    let value = min + (37 * block + 13 * (block >> 3)) % (range + 1);
+    if (y % 4 === 0 && x % 4 === 0) value = min;
+    if (y % 4 === 0 && x % 4 === 3) value = min + range;
+    return [value, 128, 0];
+  });
+  const before = warp.slice();
+  const read = ({part, region: {width, height}}) => {
+    if (part === "trunk") return plantCell(width, height);
+    if (part === "trunk_warp") return warp;
+    if (part === "growth_warp") return plantCell(width, height, () => [128, 0, 0]);
+    return new Uint8Array(width * height * 4).fill(255);
+  };
+  // The opaque color ramp encodes source X and Y, with the high bits
+  // in blue. Cover interior thresholds, a carry, and both mip alignments.
+  for (const [ticks, points] of [
+    [50, [[85, 62, 134, 103, 32], [181, 129, 49, 215, 96], [166, 153, 41, 255, 96],
+      [71, 202, 155, 81, 48], [157, 258, 218, 174, 48], [300, 326, 47, 31, 192]]],
+    [70, [[85, 62, 234, 154, 32], [100, 119, 50, 41, 112], [162, 183, 162, 202, 112],
+      [244, 199, 127, 241, 176], [71, 202, 126, 250, 48]]],
+  ]) {
+    const picture = plantPicture(p, {...age(ticks), treeStageIndex: 2});
+    const [, stem] = (await renderPlant(picture, read)).layers;
+    for (const [x, y, r, g, b] of points) {
+      const i = 4 * (stem.width * y + x);
+      assert.deepEqual([...stem.rgba.subarray(i, i + 4)], [r, g, b, 255], [ticks, x, y].join(","));
+    }
+    assert.deepEqual(warp, before, "rendering must not re-encode cached input pixels in place");
+  }
+});
+
+test("the sampling footprint changes just above half and quarter size", async () => {
+  const p = gradientPlant([640, 560]);
+  p.growth_ticks = 100000;
+  const read = ({part, region: {width, height}}) => {
+    if (part === "trunk") return plantCell(width, height, x => [255 * (x & 1), 255 * (x >> 1 & 1), 0]);
+    if (part === "growth_warp") return plantCell(width, height, () => [128, 0, 0]);
+    if (part === "trunk_warp") return plantCell(width, height, () => [127, 128, 0]);
+    return new Uint8Array(width * height * 4).fill(255);
+  };
+  for (const [ticks, channel, reduced] of [[59610, 0, true], [59600, 0, false], [84805, 1, true], [84800, 1, false]]) {
+    const picture = plantPicture(p, {...age(ticks), treeStageIndex: 2});
+    const [, stem] = (await renderPlant(picture, read)).layers;
+    const center = ((stem.height >> 1) * stem.width + (stem.width >> 1)) * 4;
+    assert.equal(stem.rgba[center + channel] === 128, reduced, "remaining ticks " + ticks);
+  }
+});
+
 test("leaves snap their color footprint to texels while their reveal map uses continuous coordinates", async () => {
   const picture = plantPicture(gradientPlant([640, 560]), age(37));
   const stripes = plantCell(640, 560, x => [(x & 1) * 255, (x >> 1 & 1) * 255, (x >> 2 & 1) * 255]);
