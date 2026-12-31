@@ -42,6 +42,20 @@ const redAt = async (picture, {left, top}) => (await picture.toRGBA())[(top * pi
 const key = i => "fluid_box.pipe_connections[" + i + "]";
 const query = (name, options) => ({type: "storage-tank", name, options});
 
+test("a client can sort covers using just the existing layer fields and the tank's position", async t => {
+  const {snapshot} = await setup(t);
+  const [picture] = await snapshot.getMachines([query("tank", {connections: {[key(0)]: "open", [key(1)]: "open"}})]);
+  assert.deepEqual(picture.gaps, []);
+  assert.deepEqual(picture.layers.map(({shift, depth, secondaryDrawOrder}) => [shift, depth, secondaryDrawOrder]), [
+    [[-1, -2], 0, -64], [[0, 0], 0, 0], [[2, 1], 0, 64],
+  ]);
+  // The released comparator adds depth to y before comparing x and secondary order.
+  const parts = picture.layers.map(({region, depth, secondaryDrawOrder}) => ({id: region.left, y: 10 + depth, x: 5, secondaryDrawOrder}));
+  parts.push({id: "behind", y: 9, x: 6, secondaryDrawOrder: 100}, {id: "front", y: 11, x: 4, secondaryDrawOrder: -100});
+  parts.reverse().sort((a, b) => a.y - b.y || a.x - b.x || a.secondaryDrawOrder - b.secondaryDrawOrder);
+  assert.deepEqual(parts.map(p => p.id), ["behind", 2, 0, 3, "front"]);
+});
+
 test("one snapshot returns cold patches in order and reports missing sheets beside the body", async t => {
   const {snapshot} = await setup(t);
   const heat = {temperature: 15, connected: false};

@@ -144,8 +144,8 @@ export interface MachineLayer extends LayerStyle {
   renderLayer: RenderLayer;
   secondaryDrawOrder: number;
   /**
-   * Only with the option `connections`. What `drawingOrder` adds to the y of the entity, in tiles. A pipe cover
-   * has the y of its own tile, and everything else has 0. The x is always that of the entity.
+   * Only with the option `connections`. Added to the entity y by `drawingOrder`. Machine layers return 0,
+   * including pipe covers. A cover's target row determines its secondary order, not its sorting position.
    */
   depth?: number;
   /** The `path` of the connection that this pipe end or cover belongs to. */

@@ -300,9 +300,15 @@ It compares, in this order:
 3. the x of the entity. The larger one is in front
 4. `secondaryDrawOrder`
 
-Equal parts keep their order, so pass the layers of an entity as they came. Use the
-centre of the entity, which is its position in the game. `depth` is the y of its own
-tile for a pipe cover, and 0 for everything else.
+Equal parts keep their input order. Pass the layers of an entity as they came and
+use its centre for every part. With `connections`, machine layers return `depth: 0`.
+The comparator still honors a supplied depth, including in older service answers.
+
+A fluid pipe cover is drawn at the outer tile but sorts at the machine centre on
+the `object` layer. Its `secondaryDrawOrder` is −64 when the turned and mirrored
+connection's `target[1]` is negative and +64 otherwise. This uses the target row
+before any sprite shift. The fluid box's render layer and secondary order apply
+to the pipe end.
 
 A pipe is `{renderLayer: "object"}`. Rails name theirs in `pictures.render_layers` of
 the prototype. `beltParts` gives none, so choose one for a belt. An unknown render
@@ -315,19 +321,21 @@ of one layer in one position. A saved picture of the game shows two more things.
 south is in front of the north. Among pipes, the one with the larger x is in front,
 also when it was built first.
 
-The library follows these rules too, but no saved picture proves them:
+Isolated and paired tests in Factorio 2.1.25 used solid markers to distinguish
+placement from draw order. They confirmed the following for the tested prototypes.
 
-- The y comes before the x, and the x before `secondaryDrawOrder`.
-- A machine counts with its centre, whatever its size.
-- A cover is sorted at the y of its own tile and at the x of its machine.
-- A cover is in the layer `object`, whatever the `render_layer` of its fluid box.
-- A flipped machine mirrors its connections about the line along which it faces.
-- Only crafting machines have covers on `unused` connections. With
-  `fluid_boxes_off_when_no_fluid_recipe`, they have none while no connection is in use,
-  also with a recipe that needs no fluid. Factorio's documentation says that the flag
-  does nothing once a recipe is set.
-- Pipes ignore their own covers.
-- `draw_only_when_connected` hides the pipe end of an open connection, but not its cover.
+- The y came before the x, and the x before `secondaryDrawOrder`. Large and
+  asymmetric machines sorted at the entity position.
+- Cover order switched at the machine centre in both axes, tested down to 1/64
+  tile. The ±64 thresholds held with custom fluid box orders. At exact ties the
+  first-built entity appeared in front in these pairs. To reproduce those ties,
+  supply the later-built entity first. The library has no construction history.
+- Flipping mirrored the ports along the facing axis in all four directions.
+- With `always_draw_covers`, an assembler kept covers on unused ports for a dry
+  recipe. With `fluid_boxes_off_when_no_fluid_recipe` enabled, the covers disappeared
+  both without a recipe and with a dry recipe. A dry drill showed no unused covers.
+- The pipe ignored its own covers. On the assembler, `draw_only_when_connected`
+  hid the open end while leaving its cover visible.
 
 Belts, rails, trains, and parts with a position of their own in
 `working_visualisations` weren't compared.
