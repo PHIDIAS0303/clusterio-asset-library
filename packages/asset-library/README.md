@@ -94,6 +94,11 @@ for (const [index, piece] of pieces.entries()) {
 
 The service checks the digest against the path in that revision. A missing or changed source gives a gap. Omit `size` for native pixels. The entire sheet passes through unchanged. A smaller rectangle shares its crop with other consumers. Optional `size: {width, height}` reduces the rectangle to those exact dimensions without padding. Neither dimension may increase. The request applies no tint, opacity, placement or compositing. A region is an on-demand operation, so it cannot be declared as a readiness requirement.
 
+When a shader uses the original channel values as data, add `sourcePixels: true` and omit `size`.
+The resulting RGBA values match the same rectangle decoded from the original with `toRGBA()`.
+This preserves the reader's treatment of embedded color profiles and 16-bit PNGs.
+The service reuses ordinary 8-bit crops when the values agree. Older services can reject this option.
+
 ## Solid ore
 
 Use `naturalPicture(prototype, state)` offline or `snapshot.getNaturalPictures(queries)` on a pinned service snapshot.
@@ -224,6 +229,11 @@ from the plant's observed maturity tick, including any change to that deadline. 
 `ticksUntilGrown` selects growth. Zero and negative values select mature artwork. An unknown
 deadline leaves the picture incomplete. Juveniles require the stock growth exponent of 1.
 Other exponents report `unsupported-growth` without selecting mature art.
+
+Use the tick of the frame you want to draw. For example, a deadline of 18,660 and an
+observation at tick 660 give 18,000 ticks remaining. If a capture instead represents the
+state after that update, its tick is 661 and the same plant has 17,999 ticks remaining.
+The renderer never advances the observation on its own.
 
 ```js
 import {AssetLibrary} from "@solarcloud7/clusterio-asset-library";

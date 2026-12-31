@@ -473,6 +473,7 @@
     "requirement": {
       "type": "object", "required": ["kind"],
       "properties": {
+        "sourcePixels": false,
         "kind": {"enum": ["original", "icon", "sprite"]}
       },
       "if": {"properties": {"kind": {"const": "original"}}},
@@ -509,8 +510,10 @@
     },
     "regionRequest": {
       "type": "object", "required": ["kind", "path", "sha256", "region"], "additionalProperties": false,
+      "not": {"required": ["sourcePixels", "size"]},
       "properties": {
         "kind": {"const": "region"},
+        "sourcePixels": {"const": true},
         "path": {"$ref": "#/definitions/texturePath"},
         "sha256": {"$ref": "#/definitions/digest"},
         "region": {
@@ -583,6 +586,7 @@
       "type": "object", "required": ["role", "order", "source", "image", "region", "tint"],
       "properties": {
         "role": {"type": "string"},
+        "sourcePixels": {"const": true},
         "order": {"type": "integer", "minimum": 0},
         "source": {
           "type": "object", "required": ["path", "sha256", "width", "height"],

@@ -1,6 +1,7 @@
 import {channel} from "node:diagnostics_channel";
 import {lstat, open, readFile} from "node:fs/promises";
 import {join} from "node:path";
+import {PNG} from "pngjs";
 import sharp from "sharp";
 import {pixelDigestV1} from "@solarcloud7/clusterio-asset-library";
 import {composite, textureSize} from "@solarcloud7/clusterio-asset-library/offline";
@@ -23,12 +24,14 @@ const canvas = (width, height) => ({width, height, data: Buffer.alloc(width * he
 // 8-bit files. They convert 16-bit channels and embedded color profiles differently.
 function inspectPNG(bytes) {
   const deep = bytes[24] === 16;
+  let sameChannels = bytes[24] === 8;
   for (let at = 8; !deep && at + 8 <= bytes.length; at += 12 + bytes.readUInt32BE(at)) {
     const type = bytes.toString("latin1", at + 4, at + 8);
     if (type === "iCCP") break;
-    if (type === "IDAT") return {deep, plain: true};
+    if (type === "tRNS") sameChannels = false;
+    if (type === "IDAT") return {deep, plain: true, sameChannels};
   }
-  return {deep, plain: false};
+  return {deep, plain: false, sameChannels: false};
 }
 
 const entries = new WeakMap();
@@ -94,10 +97,11 @@ export function processor(store, {pixelCacheBytes = 64 * 1024 ** 2} = {}) {
     finally { if (--sheet.users === 0) sheets.delete(sha); }
   }
 
-  function pixels(image) {
+  function pixels(image, sourcePixels = false) {
     const sheet = image.original && sheets.get(image.sha256);
+    if (sheet && sourcePixels) return sheet.sourcePixels ??= decode(image, true);
     if (sheet) return sheet.pixels ??= decode(image);
-    return decode(image);
+    return decode(image, sourcePixels);
   }
 
   async function inspect(image) {
@@ -119,22 +123,23 @@ export function processor(store, {pixelCacheBytes = 64 * 1024 ** 2} = {}) {
     if (decodeEvents.hasSubscribers) decodeEvents.publish({sha256, original: !!original});
   }
 
-  async function decode(image) {
+  async function decode(image, sourcePixels = false) {
     const {sha256, width, height} = image;
-    const cached = decoded.get(sha256);
+    const key = sourcePixels ? "source/" + sha256 : sha256;
+    const cached = decoded.get(key);
     if (cached) {
       // Keep frequently sampled sheets and layers ahead of one-use frames.
-      decoded.delete(sha256);
-      decoded.set(sha256, cached);
+      decoded.delete(key);
+      decoded.set(key, cached);
       return cached;
     }
-    return shared("decode/" + sha256, async () => {
+    return shared("decode/" + key, async () => {
       const bytes = image.original ? await store.read(entries.get(image) ?? image) : await readPrepared(sha256);
       observe(image);
-      const data = await sharp(bytes, {limitInputPixels: 8192 ** 2})
+      const data = sourcePixels ? PNG.sync.read(bytes).data : await sharp(bytes, {limitInputPixels: 8192 ** 2})
         .toColourspace("srgb").ensureAlpha().raw().toBuffer();
       check(data.length === width * height * 4, "Invalid decoded dimensions");
-      return remember(sha256, {width, height, data});
+      return remember(key, {width, height, data});
     });
   }
 
@@ -206,7 +211,7 @@ export function processor(store, {pixelCacheBytes = 64 * 1024 ** 2} = {}) {
     });
   }
 
-  async function prepare({entry, path, region, side, target, tint}) {
+  async function prepare({entry, path, region, side, target, tint, sourcePixels}) {
     const source = original(entry, path);
     const {left, top, width, height} = region;
     const needsTint = tint.some(c => c !== 1);
@@ -234,8 +239,14 @@ export function processor(store, {pixelCacheBytes = 64 * 1024 ** 2} = {}) {
       // every raw crop would evict the sheets needed for the next batch.
       // Icon layout and tint operations still benefit from the raw crop.
       const keepFrame = side !== undefined || needsTint || !sheets.has(source.sha256);
-      frame = await apply("crops", [source.sha256, left, top, width, height], async () => {
-        const {data} = await pixels(source);
+      // Data maps and other literal cells must match getOriginal().toRGBA().
+      // Reuse existing crops when both decoders agree. Otherwise isolate
+      // the in-flight decode, decoded sheet and persisted crop by mode.
+      const literal = sourcePixels === true && !(await inspect(source)).sameChannels;
+      const inputs = [source.sha256, left, top, width, height];
+      if (literal) inputs.push("source-rgba-v1");
+      frame = await apply("crops", inputs, async () => {
+        const {data} = await pixels(source, literal);
         const output = canvas(width, height);
         for (let y = 0; y < height; y++) {
           const start = ((y + top) * source.width + left) * 4;

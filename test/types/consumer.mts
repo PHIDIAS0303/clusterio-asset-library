@@ -276,6 +276,13 @@ export async function plantLayers(snapshot: import("@solarcloud7/clusterio-asset
   plantPicture(prototype, {tick: 50, x: 1});
   if (!snapshot.getPlantPictures) return local;
   const [result] = await snapshot.getPlantPictures([{type: "plant", name: "sprout", state}]);
+  const [part] = result.inputs;
+  if (part) {
+    const [values] = await snapshot.batch([{kind: "region", path: part.source.path, sha256: part.source.sha256,
+      region: part.region, sourcePixels: true}]);
+    const sourcePixels: true | undefined = values.layers[0]?.sourcePixels;
+    if (!sourcePixels) throw new Error("Missing source channels");
+  }
   const remote = await renderPlant(result, snapshot);
   // @ts-expect-error A revision-bound answer needs the corresponding service snapshot.
   await renderPlant(result, sources);

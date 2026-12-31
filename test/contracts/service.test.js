@@ -89,6 +89,19 @@ test("wire contract covers pending, ready, partial, original and layered respons
   const pieces = await request("revisions/" + ready.revision + "/batch", [region]);
   valid("results", pieces);
   assert.equal(pieces[0].layers[0].image.width, 1);
+  const literal = {...region, sourcePixels: true};
+  valid("batch", [literal]);
+  const raw = await request("revisions/" + ready.revision + "/batch", [literal]);
+  valid("results", raw);
+  assert.equal(raw[0].layers[0].sourcePixels, true);
+  assert.equal(pieces[0].layers[0].sourcePixels, undefined);
+  assert.equal(validate("batch")([{...literal, size: {width: 1, height: 1}}]), false);
+  assert.equal(validate("batch")([{...literal, sourcePixels: false}]), false);
+  for (const other of [item, signal, {kind: "original", path: strip}]) {
+    const query = {...other, sourcePixels: true};
+    assert.equal(validate("batch")([query]), false);
+    await assert.rejects(service.batch(ready.revision, [query]), /require a region/);
+  }
   assert.equal(validate("declarations")({required: [region]}), false);
   await assert.rejects(service.declare("renderer", {required: [region]}), /kind/);
   assert.equal(validate("batch")([{kind: "icon", category: "item"}]), false);

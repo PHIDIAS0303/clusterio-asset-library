@@ -60,6 +60,8 @@ export type SpriteQuery = Selector & {name: string; state?: SpriteState};
 /** A verified rectangle, optionally reduced to fit a smaller output grid. No scene coordinates. */
 export interface RegionQuery {
   kind: "region"; path: string; sha256: string; region: Region; size?: {width: number; height: number};
+  /** Read the same RGBA values as the original file. Omit size when requesting source pixels. */
+  sourcePixels?: true;
 }
 export type AssetQuery = {kind: "original"; path: string}
   | (Selector & IconSize & {kind: "icon"; name: string; digest?: boolean; layersOnly?: boolean})
@@ -90,6 +92,8 @@ export interface AssetLayer {
   order: number;
   section?: string;
   source: {path: string; sha256: string; width: number; height: number};
+  /** This region was prepared with the original file's channel values. */
+  sourcePixels?: true;
   image: ServiceImage;
   region: {left: number; top: number; width: number; height: number};
   tint: readonly [number, number, number, number];

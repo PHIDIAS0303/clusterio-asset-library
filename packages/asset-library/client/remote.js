@@ -28,7 +28,7 @@ function unavailable({phase, missing, error}) {
   return conflict("Asset selection unavailable", "SELECTION_UNAVAILABLE", {phase, reason, missing});
 }
 
-function isAnswer(row, revision, {kind, type, name, path, state, region, sha256, size = region}) {
+function isAnswer(row, revision, {kind, type, name, path, state, region, sha256, size = region, sourcePixels}) {
   if (row?.revision !== revision || row.kind !== kind || !Array.isArray(row.gaps)
     || !Array.isArray(row.layers)) return false;
   if (state?.columns1 && (!isDeepStrictEqual(row.state, state) || row.layers.length &&
@@ -40,6 +40,7 @@ function isAnswer(row, revision, {kind, type, name, path, state, region, sha256,
     if (row.image || row.gaps.length) return !row.image && !row.layers.length;
     const [layer] = row.layers;
     return row.layers.length === 1 && layer?.source?.path === path && layer.source.sha256 === sha256
+      && layer.sourcePixels === sourcePixels
       && isDeepStrictEqual(layer.region, region) && layer.image?.width === size.width && layer.image.height === size.height
       && (!layer.image.original || layer.image.original === path && layer.image.sha256 === sha256);
   }

@@ -43,7 +43,7 @@ async function cells(picture, sources) {
       throw new TypeError("Use the service snapshot for this plant revision");
     }
     const rows = await sources.batch(inputs.map(({source, region}) =>
-      ({kind: "region", path: source.path, sha256: source.sha256, region})));
+      ({kind: "region", path: source.path, sha256: source.sha256, region, sourcePixels: true})));
     return Promise.all(rows.map(row => row.layers[0]?.image.toRGBA()));
   }
   const read = typeof sources === "function" ? sources : offlineReader(sources);

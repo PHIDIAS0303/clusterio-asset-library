@@ -105,6 +105,11 @@ Pass the whole row to the renderer with the same snapshot. It reads the original
 `batch` and uses `state.treeGrayStageIndex` to adjust the leaf pixels before applying the tint.
 The service stores no clock or placement. An older service can lack this route.
 
+The renderer requests native regions with `sourcePixels: true`. Such requests omit `size` and
+the service echoes the flag on each returned layer. Its RGBA bytes must match the same rectangle
+of the original decoded by the reader, including embedded profiles and 16-bit PNGs. Existing
+region requests without the flag keep their color conversion and cache entries.
+
 For `natural`, send the amount and one-based graphics variation of a single deposit in `state`.
 The only state fields are `amount` and `graphicsVariation`. Both accept numbers or null and both may be omitted.
 Missing, nonpositive, noninteger or out-of-range observations give per-row gaps. Unknown keys and malformed

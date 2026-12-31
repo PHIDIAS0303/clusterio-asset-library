@@ -10,6 +10,7 @@ import {naturalPicture, plantPicture, renderPlant, treePicture} from "@solarclou
 import {listen, openService} from "../../packages/service/src/index.js";
 import {archive, base, emitDump, image, installation, sha} from "../fixtures/installation.mjs";
 import {age, plant, plantGrid} from "../fixtures/plant.mjs";
+import {deepTile} from "../fixtures/open-chat-relay.mjs";
 import {connectService as connectOld} from "../contracts/released/client-0.9.0.js";
 import {listen as listenOld} from "../contracts/released/service-0.9.0.js";
 
@@ -401,6 +402,30 @@ test("a split leaf stage changes just the selected sheet, including missing and 
     assert.equal(remote.layers.find(layer => layer.part === "trunk").rgba[0], 80);
   }
   assert.deepEqual(work(), {runs: 2, decodes: 2, crops: 9});
+});
+
+test("plant rendering reads source channel values without changing existing region crops", async t => {
+  const {directory, select, work} = await setup(t);
+  const source = deepTile(8);
+  await writeFile(join(directory, "ore.png"), source);
+  const local = await AssetLibrary.openSources({paint: directory});
+  t.after(() => local.close());
+  const snapshot = await select("1.0.1", source);
+  const rows = await snapshot.getPlantPictures([0, 18000].map(left => plantQuery(left, "split")));
+  const trunk = {kind: "region", path: filename, sha256: sha(source), region: rows[0].inputs[0].region};
+  const regular = async () => (await snapshot.batch([trunk]))[0].layers[0].image.toRGBA();
+  const original = await regular();
+  const mature = await renderPlant(plantPicture(split, rows[0].state), local);
+  assert.notDeepEqual([...original], [...mature.layers[0].rgba]);
+  for (let pass = 0; pass < 2; pass++) {
+    for (const row of rows) {
+      const expected = await renderPlant(plantPicture(split, row.state), local);
+      assert.ok(expected.complete);
+      assert.deepEqual(await renderPlant(row, snapshot), expected);
+    }
+    assert.deepEqual(await regular(), original);
+    assert.deepEqual(work(), {runs: 2, decodes: 2, crops: 9});
+  }
 });
 
 test("a complete set of nonempty cells can still leave a plant entirely invisible", async t => {
