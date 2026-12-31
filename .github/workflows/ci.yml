@@ -14,7 +14,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: checks-${{ github.event_name }}-${{ github.ref }}
+  # The reusable call inherits its caller's workflow name.
+  group: checks-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 jobs:

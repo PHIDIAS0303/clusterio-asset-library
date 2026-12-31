@@ -14,8 +14,8 @@ export function checkPromotionContext(context, tag) {
   assert.equal(context.GITHUB_REPOSITORY, repo);
   assert.equal(context.GITHUB_REF, "refs/heads/main");
   if (channel === "canary") {
-    assert.ok(context.GITHUB_EVENT_NAME === "push" || context.GITHUB_EVENT_NAME === "workflow_dispatch",
-      "Canary publish requires push or workflow_dispatch on main");
+    assert.equal(context.GITHUB_EVENT_NAME, "push", "Canary publish requires a push to main");
+    assert.match(tag, /^v0\.0\.1-canary\.[1-9]\d*$/, "Canaries must use the isolated version line");
   } else {
     assert.equal(context.GITHUB_EVENT_NAME, "workflow_dispatch");
   }
@@ -36,9 +36,13 @@ async function github(path, method = "GET", value) {
 }
 
 // A resumed release may already have its tag. It must still name the verified commit.
+// Canary must match the current origin/main HEAD so an older rerun cannot move @canary backward.
 export function checkCandidate(tag, context, readGit) {
   assert.equal(readGit("rev-parse", "HEAD"), context.GITHUB_SHA);
   readGit("merge-base", "--is-ancestor", context.GITHUB_SHA, "origin/main");
+  if (releaseTag(tag).channel === "canary") {
+    assert.equal(readGit("rev-parse", "origin/main"), context.GITHUB_SHA, "Refusing to publish stale canary commit");
+  }
   if (readGit("tag", "--list", tag)) {
     assert.equal(readGit("rev-parse", "--verify", "refs/tags/" + tag + "^{commit}"), context.GITHUB_SHA);
   }
@@ -49,7 +53,13 @@ function newer(candidate, current, channel) {
   assert.equal(releaseTag("v" + current).channel, channel);
   const numbers = version => version.split(/\.|-(?:alpha|beta|canary|rc)\./).map(BigInt);
   const old = numbers(current);
-  const delta = numbers(candidate).map((n, i) => n - old[i]).find(n => n !== 0n);
+  const next = numbers(candidate);
+  // One-time migration from legacy <nextPatch>-canary.<N> (e.g. 0.10.2-canary.44)
+  // to isolated 0.0.1-canary.<N> requires a strictly higher canary build number.
+  if (channel === "canary" && candidate.startsWith("0.0.1-canary.") && !current.startsWith("0.0.1-canary.")) {
+    return next[3] > old[3];
+  }
+  const delta = next.map((n, i) => n - old[i]).find(n => n !== 0n);
   return delta > 0n;
 }
 

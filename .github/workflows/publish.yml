@@ -23,9 +23,11 @@ on:
 permissions:
   contents: read
 
-# Serialize version checks and changes to npm distribution tags.
+# Keep one manual plan through both approvals and the soak. A push can run
+# its checks immediately and joins the canary queue only when publishing.
 concurrency:
-  group: asset-library-npm
+  group: ${{ github.event_name == 'workflow_dispatch' && 'asset-library-npm' || format('asset-library-checks-{0}', github.run_id) }}
+  queue: max
   cancel-in-progress: false
 
 jobs:
@@ -41,6 +43,10 @@ jobs:
       github.repository == 'solarcloud7/clusterio-asset-library' &&
       github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: checks
+    concurrency:
+      group: asset-library-npm-publish-canary
+      queue: max
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: npm-publish
