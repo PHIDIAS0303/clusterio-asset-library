@@ -1,6 +1,8 @@
 import {positive, record, selectFrame, singleSheet, uint} from "./sheet.js";
 
 export {treePicture} from "./trees.js";
+export {plantPicture} from "./plants.js";
+export {renderPlant} from "./growth.js";
 
 function fluidField(prototype) {
   if (prototype?.category === "basic-fluid") return "category";

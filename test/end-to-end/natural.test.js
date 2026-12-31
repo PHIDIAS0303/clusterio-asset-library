@@ -1,12 +1,17 @@
 import assert from "node:assert/strict";
 import {hash} from "node:crypto";
-import {readFile} from "node:fs/promises";
+import {readFile, writeFile} from "node:fs/promises";
+import {join} from "node:path";
 import test from "node:test";
 import Ajv from "ajv";
+import {PNG} from "pngjs";
 import {AssetLibrary} from "@solarcloud7/clusterio-asset-library";
-import {naturalPicture, treePicture} from "@solarcloud7/clusterio-asset-library/natural";
+import {naturalPicture, plantPicture, renderPlant, treePicture} from "@solarcloud7/clusterio-asset-library/natural";
 import {listen, openService} from "../../packages/service/src/index.js";
 import {archive, base, emitDump, image, installation, sha} from "../fixtures/installation.mjs";
+import {age, plant, plantGrid} from "../fixtures/plant.mjs";
+import {deepTile} from "../fixtures/open-chat-relay.mjs";
+import {connectService as connectOld} from "../contracts/released/client-0.9.0.js";
 import {listen as listenOld} from "../contracts/released/service-0.9.0.js";
 
 const filename = "__paint__/ore.png", pixels = image([1, 2, 3, 4, 5, 6], 3);
@@ -33,27 +38,36 @@ const treeQuery = (stage, color = 1, gray = 0, name = "sapling") => ({type: "tre
 }});
 const query = (amount, graphicsVariation, name = "ore") => ({type: "resource", name, state: {amount, graphicsVariation}});
 const region = ({layers: [{source, region}]}) => ({kind: "region", path: source.path, sha256: source.sha256, region});
+const sprout = plant(filename);
+const split = {...plant(filename, 3, 8), growth_ticks: 36000};
+const lostMap = plant(filename), clippedMap = plant(filename);
+lostMap.growth_variations[0].growth_warp.filename = "__paint__/lost.png";
+clippedMap.growth_variations[0].harvest_alpha.x = 1;
+const grid = plantGrid(filename);
+const plants = {sprout, split, grid: grid.prototype, lostMap, clippedMap, scripted: {type: "plant", created_effect: {type: "script"}}};
+const plantQuery = (ticks, name = "sprout") => ({type: "plant", name, state: age(ticks)});
+const plantSheet = image([80, 212, 128, 128, 128, 255, 0, 48], 1);
 
 async function setup(t, start = listen) {
   const f = await installation(t);
   let runs = 0;
   const service = await openService({directory: f.dir + "/store", run: (_, args, {cwd}) => {
     runs++;
-    return emitDump(cwd, {resource, tree, item: {}, recipe: {}});
+    return emitDump(cwd, {resource, tree, plant: plants, item: {}, recipe: {}});
   }});
   const http = await start(service, {readToken: "read"});
   const client = AssetLibrary.connectService({url: http.url, token: "read"});
   t.after(async () => { await client.close(); await http.close(); await service.close(); });
   await service.importInstallation({directory: f.client, game: f.game, executable: f.executable});
-  async function select(version, data) {
+  async function select(version, data, files = {}) {
     const mod = {name: "paint", version};
-    const bytes = await archive(11, {"ore.png": data, "bad.png": Buffer.from("invalid")}, mod, "paint_" + version);
+    const bytes = await archive(11, {"ore.png": data, "bad.png": Buffer.from("invalid"), ...files}, mod, "paint_" + version);
     const pin = {...mod, sha1: hash("sha1", bytes)};
     await service.importMod(pin, [bytes]);
     await service.select("default", {game: f.game, mods: [base, pin]});
     return client.principal().snapshot();
   }
-  return {service, url: http.url, select, snapshot: await select("1.0.0", pixels), work: () => {
+  return {service, directory: f.dir, url: http.url, select, snapshot: await select("1.0.0", pixels), work: () => {
     const {decodes, crops} = service.stats().processing;
     return {runs, decodes, crops};
   }};
@@ -305,4 +319,264 @@ test("tree support is optional on older services and never substitutes the curre
   assert.notEqual(before.layers[0].source.sha256, after.layers[0].source.sha256);
   assert.match((await next.batch([region(before)]))[0].gaps[0].reason, /identity mismatch/);
   assert.deepEqual(await before.layers[0].image.toPNG(), pixels);
+});
+
+test("the same renderer uses offline and pinned plant cells and reuses every crop across ages", async t => {
+  const {directory, select, work} = await setup(t);
+  await writeFile(join(directory, "ore.png"), plantSheet);
+  const sources = await AssetLibrary.openSources({paint: directory});
+  t.after(() => sources.close());
+  const snapshot = await select("1.0.1", plantSheet);
+  const queries = [100, 50, 49, 1, 0, -1].map(ticks => plantQuery(ticks));
+  const rows = await snapshot.getPlantPictures(queries);
+  assert.deepEqual(work(), {runs: 2, decodes: 0, crops: 0});
+  for (const [i, {revision, type, name, state, inputs, ...picture}] of rows.entries()) {
+    assert.equal(revision, snapshot.revision);
+    assert.deepEqual({type, name, state}, queries[i]);
+    const offline = plantPicture(sprout, state);
+    const cells = inputs.map(({source, ...input}) => {
+      assert.deepEqual(source, {path: filename, sha256: sha(plantSheet), size: plantSheet.length, width: 1, height: 8});
+      return input;
+    });
+    assert.deepEqual({state, inputs: cells, ...picture}, offline);
+    const local = await renderPlant(offline, sources);
+    const remote = await renderPlant(rows[i], snapshot);
+    assert.ok(remote.complete);
+    assert.deepEqual(remote, local);
+    assert.deepEqual(work(), {runs: 2, decodes: 1, crops: 8});
+  }
+  assert.deepEqual(await renderPlant(rows[4], snapshot), await renderPlant(rows[5], snapshot));
+  assert.notDeepEqual(await renderPlant(rows[1], snapshot), await renderPlant(rows[4], snapshot));
+  assert.deepEqual(work(), {runs: 2, decodes: 1, crops: 8});
+});
+
+test("neighboring growth maps render byte-for-byte through the region cache, including partial coverage", async t => {
+  const {directory, select, work} = await setup(t);
+  const sheet = PNG.sync.write({width: grid.width, height: grid.height, data: Buffer.from(grid.data)});
+  await writeFile(join(directory, "ore.png"), sheet);
+  const sources = await AssetLibrary.openSources({paint: directory});
+  t.after(() => sources.close());
+  const snapshot = await select("1.0.1", sheet);
+  const queries = [1, 2].flatMap(v => [100, 80, 50, 37, 10, 1, 0, -1].map(left => ({
+    type: "plant", name: "grid", state: {...age(left, v), treeGrayStageIndex: 7, treeColorIndex: 2},
+  })));
+  queries.push({type: "plant", name: "grid", state: {...age(0, 2), treeGrayStageIndex: 15, treeColorIndex: 3}});
+  const rows = await snapshot.getPlantPictures(queries);
+  assert.deepEqual(rows.at(-1).inputs[1].tint.map(c => c * 255), [233, 231, 225, 255]);
+  const expected = [];
+  for (const [i, state] of [[0, {...rows[0].state, graphicsVariation: 2}], [7, {...rows[7].state, treeColorIndex: null}]]) {
+    const stale = await renderPlant({...rows[i], state}, snapshot);
+    assert.equal(stale.complete, false);
+    assert.deepEqual(stale.layers, []);
+  }
+  assert.deepEqual(work(), {runs: 2, decodes: 0, crops: 0});
+  for (const {state} of queries) {
+    const result = await renderPlant(plantPicture(grid.prototype, state), sources);
+    assert.ok(result.complete);
+    expected.push(result);
+  }
+  assert.notDeepEqual(expected[2], expected[10]);
+  assert.deepEqual(expected[6], expected[7]);
+  for (let pass = 0; pass < 2; pass++) {
+    for (const [i, row] of rows.entries()) assert.deepEqual(await renderPlant(row, snapshot), expected[i]);
+    assert.deepEqual(work(), {runs: 2, decodes: 1, crops: 15});
+  }
+});
+
+test("a split leaf stage changes just the selected sheet, including missing and leafless stages", async t => {
+  const {directory, select, work} = await setup(t);
+  const original = image([80, 32, 128, 128, 128, 255, 255, 48].flatMap(c => Array(8).fill(c)), 8);
+  const second = image(Array.from({length: 16}, (_, i) => 100 + i), 8);
+  await writeFile(join(directory, "ore.png"), original);
+  await writeFile(join(directory, "stage-2.png"), second);
+  const sources = await AssetLibrary.openSources({paint: directory});
+  t.after(() => sources.close());
+  const snapshot = await select("1.0.1", original, {"stage-2.png": second});
+  const queries = [18000, 0].flatMap(left => [1, 2, 3, 4].map(treeStageIndex => ({
+    type: "plant", name: "split", state: {...age(left, 8), treeStageIndex},
+  })));
+  const rows = await snapshot.getPlantPictures(queries);
+  assert.deepEqual(work(), {runs: 2, decodes: 0, crops: 0});
+  for (const row of rows) {
+    const stage = row.state.treeStageIndex;
+    const local = await renderPlant(plantPicture(split, row.state), sources);
+    const remote = await renderPlant(row, snapshot);
+    assert.deepEqual(remote, local);
+    assert.equal(remote.complete, stage !== 3);
+    const leaves = remote.layers.find(layer => layer.part === "leaves");
+    if (stage === 3) assert.deepEqual(remote.gaps, [{part: "leaves", field: "variations[7].leaves", reason: "missing-file"}]);
+    if (stage <= 2) assert.equal(leaves.rgba[0], stage === 1 ? 32 : 115);
+    else assert.equal(leaves, undefined);
+    assert.equal(remote.layers.find(layer => layer.part === "trunk").rgba[0], 80);
+  }
+  assert.deepEqual(work(), {runs: 2, decodes: 2, crops: 9});
+});
+
+test("plant rendering reads source channel values without changing existing region crops", async t => {
+  const {directory, select, work} = await setup(t);
+  const source = deepTile(8);
+  await writeFile(join(directory, "ore.png"), source);
+  const local = await AssetLibrary.openSources({paint: directory});
+  t.after(() => local.close());
+  const snapshot = await select("1.0.1", source);
+  const rows = await snapshot.getPlantPictures([0, 18000].map(left => plantQuery(left, "split")));
+  const trunk = {kind: "region", path: filename, sha256: sha(source), region: rows[0].inputs[0].region};
+  const regular = async () => (await snapshot.batch([trunk]))[0].layers[0].image.toRGBA();
+  const original = await regular();
+  const mature = await renderPlant(plantPicture(split, rows[0].state), local);
+  assert.notDeepEqual([...original], [...mature.layers[0].rgba]);
+  for (let pass = 0; pass < 2; pass++) {
+    for (const row of rows) {
+      const expected = await renderPlant(plantPicture(split, row.state), local);
+      assert.ok(expected.complete);
+      assert.deepEqual(await renderPlant(row, snapshot), expected);
+    }
+    assert.deepEqual(await regular(), original);
+    assert.deepEqual(work(), {runs: 2, decodes: 2, crops: 9});
+  }
+});
+
+test("a complete set of nonempty cells can still leave a plant entirely invisible", async t => {
+  const {directory, select, work} = await setup(t);
+  // Both color cells fall below the juvenile cutoff. The mound is still
+  // visible at planting, but fades to zero before the mature draw takes over.
+  const data = Buffer.alloc(8 * 4, 255);
+  data[3] = data[7] = 25;
+  const source = PNG.sync.write({width: 1, height: 8, data});
+  await writeFile(join(directory, "ore.png"), source);
+  const local = await AssetLibrary.openSources({paint: directory});
+  t.after(() => local.close());
+  const snapshot = await select("1.0.1", source);
+  const rows = await snapshot.getPlantPictures([36000, 1, 0].map(left => plantQuery(left, "split")));
+  for (const row of rows) {
+    assert.ok(row.complete);
+    const rendered = await renderPlant(row, snapshot);
+    assert.deepEqual(rendered, await renderPlant(plantPicture(split, row.state), local));
+    const hidden = row.state.ticksUntilGrown === 1;
+    assert.equal(rendered.complete, !hidden);
+    assert.equal(rendered.layers.some(layer => layer.rgba[3] !== 0), !hidden);
+    assert.deepEqual(rendered.gaps, hidden ? [{part: "plant", field: "layers", reason: "empty-artwork"}] : []);
+  }
+  assert.deepEqual(work(), {runs: 2, decodes: 1, crops: 8});
+});
+
+test("the service reports plant gaps and never treats a missing map as a finished plant", async t => {
+  const {select, service} = await setup(t);
+  const snapshot = await select("1.0.1", plantSheet);
+  const queries = ["missing", "lostMap", "clippedMap", "scripted"].map(name => plantQuery(50, name));
+  const rows = await snapshot.getPlantPictures([...queries, plantQuery(null), plantQuery(0, "lostMap")]);
+  assert.deepEqual(rows.map(r => r.gaps[0]?.reason), ["missing-prototype", "missing-file", "invalid-geometry",
+    "unverified-script-effect", "missing-growth-time", undefined]);
+  const pictures = await Promise.all(rows.map(row => renderPlant(row, snapshot)));
+  assert.deepEqual(pictures.map(p => p.complete), [false, false, false, false, false, true]);
+  assert.deepEqual(pictures.map(p => p.layers.map(l => l.part)), [[], ["mound"], ["mound", "trunk"], [], [], ["trunk", "leaves"]]);
+  for (const q of [{...plantQuery(50), x: 1}, {...plantQuery(50), state: {position: 1}}, treeQuery(1)]) {
+    await assert.rejects(service.plants(snapshot.revision, [q]), {status: 400});
+  }
+  await assert.rejects(service.trees(snapshot.revision, [plantQuery(0)]), {status: 400});
+  await assert.rejects(snapshot.getPlantPictures([plantQuery(Infinity)]), {code: "INVALID_ARGUMENT"});
+  assert.deepEqual(await snapshot.getPlantPictures([]), []);
+});
+
+test("placement and raw clock values are rejected before any plant query leaves the client", async t => {
+  const {select} = await setup(t);
+  const snapshot = await select("1.0.1", plantSheet);
+  const {mock} = t.mock.method(globalThis, "fetch", () => assert.fail("unexpected request"));
+  const query = plantQuery(50);
+  for (const bad of [{...query, position: [1, 2]}, {...query, tick: 71},
+    {...query, state: {...query.state, tickGrown: 121}}, {...query, state: {...query.state, x: 0}},
+    {...query, state: null}, {...query, state: []}, treeQuery(1), null]) {
+    await assert.rejects(snapshot.getPlantPictures([...Array(256).fill(query), bad]), {code: "INVALID_ARGUMENT"});
+  }
+  assert.equal(mock.callCount(), 0);
+});
+
+test("plant batches preserve observations and reject contradictory growth recipes", async t => {
+  const {select} = await setup(t), real = fetch;
+  const snapshot = await select("1.0.1", plantSheet);
+  const many = Array.from({length: 257}, (_, i) => plantQuery(100 - i));
+  assert.deepEqual((await snapshot.getPlantPictures(many)).map(r => r.state), many.map(q => q.state));
+  const queries = [plantQuery(50), plantQuery(0), plantQuery(null), plantQuery(25, "lostMap"),
+    {...plantQuery(50), state: {...age(50), treeColorIndex: null}}];
+  for (const change of [
+    rows => { rows.reverse(); },
+    rows => { rows[0].inputs.pop(); },
+    rows => { rows[0].inputs[1] = rows[0].inputs[0]; },
+    rows => { rows[0].inputs[1].path = "variations[0].shadow"; },
+    rows => { rows[0].inputs[2].region.top = 8; },
+    rows => { rows[0].inputs[3].source.path = "other"; },
+    rows => { rows[0].inputs[4].source.sha256 = "a".repeat(64); },
+    rows => { rows[0].inputs[6].source.height = 42; },
+    rows => { for (const input of rows[1].inputs) input.source.sha256 = "a".repeat(64); },
+    rows => { rows[0].inputs[4].shift[0] = 5; },
+    rows => { rows[0].inputs[5].tint[0] = 0; },
+    rows => { rows[0].inputs[2].tint[3] = 0; },
+    rows => { rows[0].growth.ticksUntilGrown = 0; },
+    rows => { rows[0].growth.growthTicks = 1; },
+    rows => { rows[0].growth.progressExponent = 0; },
+    rows => { rows[0].growth.progressExponent = 2; },
+    rows => { rows[0].inputs = rows[1].inputs; },
+    rows => { rows[0].excluded.push({path: "variations[0].leaves", reason: "leafless"}); },
+    rows => { rows[0].excluded.push({path: "variations[0].leaves", reason: "unrecognized"}); },
+    rows => { Object.assign(rows[2], {complete: true, gaps: []}); },
+    rows => { Object.assign(rows[3], {complete: true, gaps: []}); },
+    rows => { rows[4] = {...rows[0], state: rows[4].state}; },
+  ]) {
+    const {mock} = t.mock.method(globalThis, "fetch", async (...args) => {
+      const answer = await (await real(...args)).json();
+      change(answer.rows);
+      return Response.json(answer);
+    });
+    await assert.rejects(snapshot.getPlantPictures(queries), {code: "INVALID_RESPONSE"});
+    mock.restore();
+  }
+});
+
+test("plant selection is optional on old services, and rendered cells stay on their own revision", async t => {
+  const old = await setup(t, listenOld);
+  await assert.rejects(old.snapshot.getPlantPictures([plantQuery(50)]), {code: "INCOMPATIBLE_SERVICE"});
+  assert.deepEqual(await (await old.snapshot.getOriginal(filename)).toPNG(), pixels);
+  const {select, url} = await setup(t);
+  const first = await select("1.0.1", plantSheet);
+  const legacy = connectOld({url, token: "read"});
+  t.after(() => legacy.close());
+  const released = await legacy.principal().snapshot();
+  assert.equal(released.getPlantPictures, undefined);
+  assert.equal(released.revision, first.revision);
+  const [before] = await first.getPlantPictures([plantQuery(50)]);
+  const next = await select("1.0.2", image([117, 212, 128, 128, 128, 255, 0, 48], 1));
+  const [after] = await next.getPlantPictures([plantQuery(50)]);
+  assert.notEqual(before.inputs[0].source.sha256, after.inputs[0].source.sha256);
+  await assert.rejects(renderPlant(before, next), /revision/);
+  await assert.rejects(renderPlant(before, () => assert.fail("unbound read")), /revision/);
+  assert.equal((await renderPlant(after, next)).layers[1].rgba[0], 117);
+  assert.equal((await renderPlant(before, first)).layers[1].rgba[0], 80);
+  assert.deepEqual(await (await released.getOriginal(filename)).toPNG(), plantSheet);
+});
+
+test("the plant schema distinguishes growth inputs, maturity and leafless stages from missing sources", async t => {
+  const {service, select} = await setup(t);
+  const snapshot = await select("1.0.1", plantSheet);
+  const schema = JSON.parse(await readFile(new URL("../../contracts/asset-service.v1.json", import.meta.url)));
+  const valid = new Ajv({strictRequired: false}).addSchema(schema, "api").getSchema("api#/definitions/plants");
+  const leafless = t => ({...plantQuery(t), state: {...age(t), treeStageIndex: 2, treeColorIndex: null}});
+  const answer = await service.plants(snapshot.revision, [plantQuery(50), plantQuery(0), leafless(50), leafless(0),
+    plantQuery(25, "lostMap"), plantQuery(0, "missing"), plantQuery(null)]);
+  assert.ok(valid(answer), JSON.stringify(valid.errors));
+  for (const change of [
+    rows => { rows[0].inputs.pop(); },
+    rows => { rows[0].inputs.reverse(); },
+    rows => { rows[0].inputs[0].tint = null; },
+    rows => { rows[0].growth = null; },
+    rows => { rows[1].state.ticksUntilGrown = 2; },
+    rows => { rows[1].state.treeColorIndex = null; },
+    rows => { rows[2].excluded = []; },
+    rows => { rows[3].inputs.push(rows[1].inputs[1]); },
+    rows => { rows[4].gaps = []; },
+    rows => { rows[5].complete = true; },
+  ]) {
+    const broken = structuredClone(answer);
+    change(broken.rows);
+    assert.equal(valid(broken), false);
+  }
 });

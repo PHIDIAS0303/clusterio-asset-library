@@ -17,7 +17,7 @@ function frameProblem(sprite, count) {
 // Nauvis leaf color is an HSV adjustment, including a round trip at gray
 // stage zero. Preserve single precision through the conversion: flooring a
 // channel after converting in double precision can select a different byte.
-function leafTint(rgba, gray) {
+export function leafTint(rgba, gray) {
   const f = Math.fround;
   const [r, g, b] = rgba.map(f);
   const v = Math.max(r, g, b), delta = f(v - Math.min(r, g, b));
@@ -30,7 +30,9 @@ function leafTint(rgba, gray) {
   const target = hue > 44 + 180 ? 44 + 360 : 44;
   // Round each weighted hue before summing. The order affects byte boundaries.
   const degreesAtStage = f(f(hue * f(1 - stage)) + f(target * stage));
-  const h = f(degreesAtStage / 60);
+  // Wrap before dividing. Rounding the sector for 404 degrees loses
+  // precision compared with 44 degrees and can lower green by a byte.
+  const h = f((degreesAtStage % 360) / 60);
   const s = f(f(delta / v) * f(1 - stage / 2));
   const i = Math.floor(h), fraction = f(h - i);
   const p = f(v * f(1 - s));
@@ -40,7 +42,7 @@ function leafTint(rgba, gray) {
   return [...result.map(c => Math.floor(f(c * 255)) / 255), 1];
 }
 
-function paletteColor(colors, index, gap) {
+export function paletteColor(colors, index, gap) {
   if (!Array.isArray(colors) || !colors.length) return gap("leaves", "colors", "invalid-palette");
   if (!positive(index) || index > colors.length) {
     return gap("leaves", "treeColorIndex", index == null ? "missing-tree-color" : "invalid-tree-color");
