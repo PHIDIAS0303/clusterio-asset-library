@@ -101,7 +101,8 @@ The caller subtracts the observation tick from the observed maturity tick. Zero 
 Omitted or null observations can leave gaps. The response repeats the requested state and revision.
 Each row contains `inputs`, `growth`, `complete`, `gaps` and `excluded`. Color cells and growth maps are
 inputs to `renderPlant`. A complete row means all required selections and source rectangles are available.
-Render it with the same snapshot to fetch the original regions through `batch` and check the returned pixels.
+Pass the whole row to the renderer with the same snapshot. It reads the original regions through
+`batch` and uses `state.treeGrayStageIndex` to adjust the leaf pixels before applying the tint.
 The service stores no clock or placement. An older service can lack this route.
 
 For `natural`, send the amount and one-based graphics variation of a single deposit in `state`.

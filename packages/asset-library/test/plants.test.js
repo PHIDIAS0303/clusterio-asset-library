@@ -5,13 +5,15 @@ import {machinePicture} from "@solarcloud7/clusterio-asset-library/machines";
 import {age, plant, plantCell, plantPixels} from "../../../test/fixtures/plant.mjs";
 
 test("growth uses the same spatial cell throughout a plant's life, including split leaf sheets", () => {
-  for (const frames of [3, 1, 1]) {
+  for (const [frames, duration] of [[3, 36000], [1, 18000]]) {
     const p = plant(undefined, frames, 8);
+    p.growth_ticks = duration;
     for (let v = 1; v <= 8; v++) for (let stage = 1; stage <= frames; stage++) {
-      for (const left of [100, 50, 1, 0, -10]) {
+      for (const left of [duration, duration / 2, 100, 50, 1, 0, -10]) {
         const selected = plantPicture(p, {...age(left, v), treeStageIndex: stage});
         assert.deepEqual(selected.gaps, []);
         assert.ok(selected.complete);
+        assert.equal(selected.growth.growthTicks, duration);
         const {inputs} = selected;
         assert.equal(inputs.length, left > 0 ? 8 : 2);
         for (const input of inputs) {
@@ -124,7 +126,7 @@ test("maturity and later use the same tinted, straight-alpha pixels even without
   assert.equal(plantPicture(p, age(1)).complete, false);
 });
 
-test("the gray stage affects foliage after premultiplying the source and preserves its opacity", async () => {
+test("gray foliage mixes the premultiplied channels before tint and preserves its opacity", async () => {
   const p = plant(), bytes = plantPixels();
   p.colors = [[220, 255, 255]];
   bytes[7] = 97;
@@ -132,7 +134,37 @@ test("the gray stage affects foliage after premultiplying the source and preserv
   assert.deepEqual(picture.inputs[1].tint, [229 / 255, 1, 228 / 255, 1]);
   const result = await renderPlant(picture, ({region: {top}}) => bytes.subarray(top * 4, top * 4 + 4));
   assert.deepEqual([...result.layers[0].rgba], [80, 42, 18, 255]);
-  assert.deepEqual([...result.layers[1].rgba], [190, 212, 29, 97]);
+  assert.deepEqual([...result.layers[1].rgba], [148, 166, 64, 97]);
+});
+
+test("juvenile and mature foliage desaturate even with a white palette entry", async () => {
+  for (const left of [50, 0]) {
+    for (const [gray, expected] of [[0, [200, 120, 40]], [1, [193, 118, 43]], [7, [149, 106, 63]], [15, [90, 90, 90]]]) {
+      const state = {...age(left), treeGrayStageIndex: gray};
+      const picture = plantPicture(plant(), state);
+      state.treeGrayStageIndex = 0;
+      const result = await renderPlant(picture, ({part}) =>
+        part.endsWith("_alpha") ? Uint8Array.of(255, 0, 0, 0) : Uint8Array.of(200, 120, 40, 255));
+      assert.ok(result.complete);
+      assert.deepEqual([...result.layers.at(-1).rgba], [...expected, 255]);
+      assert.deepEqual([...result.layers.at(-2).rgba], [200, 120, 40, 255]);
+    }
+  }
+});
+
+test("a gray leaf rounds half bytes after converting both its stage and its palette", async () => {
+  const p = plant();
+  p.colors.push([220, 255, 255]);
+  for (const [rgb, gray, color, channel, value] of [
+    [[118, 0, 32], 1, 1, 1, 2],
+    [[18, 0, 32], 3, 1, 1, 2],
+    [[124, 151, 119], 7, 1, 1, 126],
+    [[145, 169, 116], 7, 3, 0, 115],
+  ]) {
+    const picture = plantPicture(p, {...age(0), treeGrayStageIndex: gray, treeColorIndex: color});
+    const result = await renderPlant(picture, () => Uint8Array.of(...rgb, 255));
+    assert.equal(result.layers[1].rgba[channel], value);
+  }
 });
 
 test("a missing source or malformed crop never makes growth ready or supplies a mature substitute", async () => {
@@ -219,9 +251,9 @@ test("a blank sprite or a truncated list of inputs cannot produce a ready pictur
     const blank = await renderPlant(picture, () => new Uint8Array(4));
     assert.equal(blank.complete, false);
     assert.equal(blank.gaps[0].reason, "empty-artwork");
-    for (const part of ["trunk", "leaves"]) {
+    for (const part of t ? ["mound", "trunk", "leaves"] : ["trunk", "leaves"]) {
       const missing = await renderPlant(picture, input => Uint8Array.of(110, 40, 70, input.part === part ? 0 : 255));
-      assert.equal(missing.complete, false, "a visible mound or companion layer cannot make a blank source ready");
+      assert.equal(missing.complete, false, "a visible companion layer cannot make a blank " + part + " ready");
       assert.ok(missing.gaps.some(g => g.part === part && g.reason === "empty-artwork"));
     }
     for (const removed of picture.inputs) {
@@ -230,6 +262,17 @@ test("a blank sprite or a truncated list of inputs cannot produce a ready pictur
       assert.equal(broken.complete, false, removed.part);
       assert.ok(broken.gaps.some(g => g.part === removed.part));
     }
+  }
+});
+
+test("losing the gray stage cannot turn a leaf tint into a complete rendering", async () => {
+  const picture = plantPicture(plant(), age(0));
+  for (const gray of [undefined, null, -1, 16, 0.5]) {
+    const state = {...picture.state, treeGrayStageIndex: gray};
+    const result = await renderPlant({...picture, state}, () => assert.fail("unexpected source read"));
+    assert.deepEqual(result, {complete: false, layers: [], gaps: [{
+      part: "leaves", field: "treeGrayStageIndex", reason: gray == null ? "missing-gray-stage" : "invalid-gray-stage",
+    }]});
   }
 });
 
@@ -293,11 +336,13 @@ test("hidden stem geometry still determines where foliage reads the trunk warp",
 
 test("trunk and leaf visibility sample the red threshold independently of the other map channels", async () => {
   const picture = plantPicture(plant(), age(50));
-  for (const [r, expected] of [[124, 0], [128, 255]]) {
+  for (const [r, expected] of [[124, 0], [125, 5], [126, 105], [127, 205], [128, 255]]) {
     const result = await renderPlant(picture, ({part}) => {
-      if (part.endsWith("_alpha")) return Uint8Array.of(r, 255 - r, 255, 255);
+      if (part.endsWith("_alpha")) return Uint8Array.of(r, 255 - r, 255, 0);
+      if (part.endsWith("_warp")) return Uint8Array.of(127, 128, 0, 0);
       return Uint8Array.of(128, 0, 0, 255);
     });
+    assert.ok(result.complete);
     assert.deepEqual(result.layers.slice(1).map(l => l.rgba[3]), [expected, expected]);
   }
 });

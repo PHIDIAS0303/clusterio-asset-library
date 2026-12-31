@@ -247,13 +247,16 @@ try {
 }
 ```
 
-The renderer reads the selected rectangles in `picture.inputs`. The warp and opacity maps
+Keep the whole selection, including `picture.state`. A plant's gray stage changes the leaf pixels
+before the palette tint is applied. This also affects white palettes. The renderer reads the
+selected rectangles in `picture.inputs`. The warp and opacity maps
 are data. Only the returned `layers` are drawable. Each contains fresh, row-major straight-alpha
 RGBA bytes at native resolution. Apply the supplied shift in tiles and scale once, in layer
 order. The renderer has already applied tint and growth. Shadows, normal maps and reflections
 are excluded. Early stages can have an empty canopy. A hidden canopy still requires its original
-artwork and reveal map. An observed leafless stage needs neither. Script-driven effects with
-unknown state produce an explicit gap.
+artwork and reveal map. An observed leafless stage needs neither. Missing or fully transparent
+color sources, including juvenile soil, leave gaps. Script-driven effects with unknown state
+produce an explicit gap.
 
 For a browser or an application with its own cache, pass a function in place of `sources`.
 It receives one input including `filename` and `region` and returns the untinted cropped RGBA

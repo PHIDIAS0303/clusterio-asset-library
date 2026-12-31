@@ -99,6 +99,8 @@ export type PlantGapReason = TreeGapReason | "invalid-growth" | "missing-growth-
 export interface PlantPicture {
   /** Selection is complete. renderPlant checks that the required pixels can actually be read. */
   readonly complete: boolean;
+  /** The renderer needs the original gray stage as well as the resulting palette tint. */
+  readonly state: Readonly<PlantState>;
   readonly inputs: readonly PlantInput[];
   readonly growth: {
     readonly growthTicks: number;

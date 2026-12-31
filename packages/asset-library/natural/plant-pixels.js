@@ -41,7 +41,8 @@ function texel({left, top, width, height, stride}, u, v, level) {
 // Accumulate in row-major order before returning to bytes with ties to
 // even. Regrouping the sum changes half-byte results in single precision.
 const f = Math.fround;
-const unit = Float32Array.from({length: 256}, (_, value) => value * f(1 / 255));
+const byteScale = f(1 / 255);
+const unit = Float32Array.from({length: 256}, (_, value) => value * byteScale);
 
 function mean(a, b, c, d) {
   return f(f(f(f(unit[a] + unit[b]) + unit[c]) + unit[d]) * (255 / 4));
@@ -103,24 +104,44 @@ function layer({part, region, scale, shift}, extent = 1, width = region.width, h
   return {part, width, height, scale, shift: shift.map(offset => offset * extent), rgba: new Uint8Array(width * height * 4)};
 }
 
+function grayChannel(base, shade, gray, tint, opacity) {
+  // Round each product independently before mixing. In particular, the
+  // final conversion to a color byte rounds halfway cases to even.
+  const mixed = f(f(unit[base] * f(1 - gray)) + f(shade * gray));
+  const color = f(255 * tint * byteScale);
+  const value = f(f(f(mixed * color) * opacity) * 255);
+  return Math.round(value) - (value % 2 === 0.5 ? 1 : 0);
+}
+
 // The texture atlas premultiplies first, then the shader modulates those bytes.
 // Return straight RGBA that retains the same front color on the next upload.
-function pixel(rgba, i, source, src, tint, opacity, premultiplied = false) {
+function pixel(rgba, i, source, src, tint, opacity, premultiplied, gray) {
   const alpha = source[src + 3], a = Math.round(alpha * opacity);
   if (!a) return;
+  // Foliage fades towards one quarter of the sum of its premultiplied
+  // color channels. This is separate from the change to its palette tint.
+  let shade = 0;
+  if (gray) {
+    for (let k = 0; k < 3; k++) {
+      const channel = source[src + k];
+      shade = f(shade + unit[premultiplied ? channel : Math.floor(channel * alpha / 255)]);
+    }
+    shade *= 0.25;
+  }
   for (let k = 0; k < 3; k++) {
     const channel = source[src + k];
-    const front = Math.round((premultiplied ? channel : Math.floor(channel * alpha / 255)) * tint[k] * opacity);
-    rgba[i + k] = !premultiplied && tint[k] === 1 && opacity === 1 ? channel : Math.ceil(front * 255 / a);
+    const base = premultiplied ? channel : Math.floor(channel * alpha / 255);
+    const front = gray ? grayChannel(base, shade, gray, tint[k], opacity) : Math.round(base * tint[k] * opacity);
+    rgba[i + k] = !premultiplied && !gray && tint[k] === 1 && opacity === 1 ? channel : Math.ceil(front * 255 / a);
   }
   rgba[i + 3] = a;
 }
 
-function plain(input, source, opacity) {
+function plain(input, source, opacity, gray = 0) {
   const result = layer(input);
   const {rgba} = result;
   for (let i = 0; i < rgba.length; i += 4) {
-    pixel(rgba, i, source, i, input.tint, opacity);
+    pixel(rgba, i, source, i, input.tint, opacity, false, gray);
   }
   return result;
 }
@@ -147,7 +168,7 @@ function axis(size, extent, offset, scale, phase = 0) {
   return {length, start: 0.5 + first - origin, step: 1 / extent, parity: first & 1};
 }
 
-function growing(input, pixels, stemBox, trunk, time, extent, phase) {
+function growing(input, pixels, stemBox, trunk, time, extent, phase, gray) {
   const {part, region, shift, scale, tint} = input;
   const leaves = part === "leaves", maskPart = leaves ? "harvest_alpha" : "trunk_alpha";
   if (!trunk || !pixels.has("growth_warp") || !pixels.has(maskPart) || (leaves && !pixels.has("harvest_warp"))) return;
@@ -211,14 +232,14 @@ function growing(input, pixels, stemBox, trunk, time, extent, phase) {
         // Both reveal maps use the red channel independently of PNG alpha.
         const coverage = reveal === last ? src : texel(box, u[i], v[i], reveal);
         const opacity = clamp(1 + (mask[coverage] / 255 - time) * 100);
-        if (opacity) pixel(target.rgba, (row * target.width + col) * 4, color, src, tint, opacity, last > 0);
+        if (opacity) pixel(target.rgba, (row * target.width + col) * 4, color, src, tint, opacity, last > 0, gray);
       }
     }
   }
   return target;
 }
 
-export function paintPlant(inputs, pixels, growth, phase) {
+export function paintPlant({inputs, growth, state}, pixels, phase) {
   const {growthTicks, ticksUntilGrown} = growth;
   const time = Math.max(ticksUntilGrown, 0) / growthTicks;
   // Subtract the integer ticks before division. Subtracting fractions can
@@ -236,7 +257,10 @@ export function paintPlant(inputs, pixels, growth, phase) {
     if (!data) continue;
     if (input.part === "mound") layers.push(plain(input, data, moundOpacity(time)));
     if (input.part === "trunk" || input.part === "leaves") {
-      const color = time ? growing(input, pixels, stemBox, trunk, time, extent, phase) : plain(input, data, 1);
+      // The retained color fraction is rounded first. Reusing the stage
+      // fraction directly changes ties on a full 8-bit gradient.
+      const gray = input.part === "leaves" ? 1 - f(1 - f(state.treeGrayStageIndex / 15)) : 0;
+      const color = time ? growing(input, pixels, stemBox, trunk, time, extent, phase, gray) : plain(input, data, 1, gray);
       if (color) layers.push(color);
     }
   }

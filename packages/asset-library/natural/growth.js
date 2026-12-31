@@ -1,5 +1,5 @@
 import {paintPlant} from "./plant-pixels.js";
-import {plantParts, validGrowth} from "./plants.js";
+import {plantMaps, plantParts, validGrowth} from "./plants.js";
 
 function rgba(data, width, height) {
   return (data instanceof Uint8Array || data instanceof Uint8ClampedArray) && data.length === 4 * width * height;
@@ -68,6 +68,11 @@ export async function renderPlant(picture, sources) {
     }
   }
   if (!inputs.length) return {complete: false, layers: [], gaps};
+  const gray = picture.state?.treeGrayStageIndex;
+  if (inputs.some(i => i.part === "leaves") && (!Number.isInteger(gray) || gray < 0 || gray > 15)) {
+    gaps.push({part: "leaves", field: "treeGrayStageIndex", reason: gray == null ? "missing-gray-stage" : "invalid-gray-stage"});
+    return {complete: false, layers: [], gaps};
+  }
   const bytes = await cells(picture, sources);
   const pixels = new Map();
   for (const [i, input] of inputs.entries()) {
@@ -75,13 +80,15 @@ export async function renderPlant(picture, sources) {
     if (!rgba(bytes[i], width, height)) {
       gaps.push({part: input.part, field: input.path, reason: bytes[i] === undefined ? "missing-file" : "invalid-geometry"});
     } else {
-      if ((input.part === "trunk" || input.part === "leaves") && !visible(bytes[i])) {
+      // Color sources must contain artwork even when the current age hides
+      // them. The warp and reveal channels are data, independent of alpha.
+      if (!plantMaps.includes(input.part) && !visible(bytes[i])) {
         gaps.push({part: input.part, field: input.path, reason: "empty-artwork"});
       }
       pixels.set(input.part, bytes[i]);
     }
   }
-  const layers = paintPlant(inputs, pixels, growth);
+  const layers = paintPlant(picture, pixels);
   if (!gaps.length && !layers.some(l => visible(l.rgba))) {
     gaps.push({part: "plant", field: "layers", reason: "empty-artwork"});
   }

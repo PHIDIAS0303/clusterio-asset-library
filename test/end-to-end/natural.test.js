@@ -38,11 +38,12 @@ const treeQuery = (stage, color = 1, gray = 0, name = "sapling") => ({type: "tre
 const query = (amount, graphicsVariation, name = "ore") => ({type: "resource", name, state: {amount, graphicsVariation}});
 const region = ({layers: [{source, region}]}) => ({kind: "region", path: source.path, sha256: source.sha256, region});
 const sprout = plant(filename);
+const split = {...plant(filename, 3, 8), growth_ticks: 36000};
 const lostMap = plant(filename), clippedMap = plant(filename);
 lostMap.growth_variations[0].growth_warp.filename = "__paint__/lost.png";
 clippedMap.growth_variations[0].harvest_alpha.x = 1;
 const grid = plantGrid(filename);
-const plants = {sprout, grid: grid.prototype, lostMap, clippedMap, scripted: {type: "plant", created_effect: {type: "script"}}};
+const plants = {sprout, split, grid: grid.prototype, lostMap, clippedMap, scripted: {type: "plant", created_effect: {type: "script"}}};
 const plantQuery = (ticks, name = "sprout") => ({type: "plant", name, state: age(ticks)});
 const plantSheet = image([80, 212, 128, 128, 128, 255, 0, 48], 1);
 
@@ -57,9 +58,9 @@ async function setup(t, start = listen) {
   const client = AssetLibrary.connectService({url: http.url, token: "read"});
   t.after(async () => { await client.close(); await http.close(); await service.close(); });
   await service.importInstallation({directory: f.client, game: f.game, executable: f.executable});
-  async function select(version, data) {
+  async function select(version, data, files = {}) {
     const mod = {name: "paint", version};
-    const bytes = await archive(11, {"ore.png": data, "bad.png": Buffer.from("invalid")}, mod, "paint_" + version);
+    const bytes = await archive(11, {"ore.png": data, "bad.png": Buffer.from("invalid"), ...files}, mod, "paint_" + version);
     const pin = {...mod, sha1: hash("sha1", bytes)};
     await service.importMod(pin, [bytes]);
     await service.select("default", {game: f.game, mods: [base, pin]});
@@ -336,7 +337,7 @@ test("the same renderer uses offline and pinned plant cells and reuses every cro
       assert.deepEqual(source, {path: filename, sha256: sha(plantSheet), size: plantSheet.length, width: 1, height: 8});
       return input;
     });
-    assert.deepEqual({inputs: cells, ...picture}, offline);
+    assert.deepEqual({state, inputs: cells, ...picture}, offline);
     const local = await renderPlant(offline, sources);
     const remote = await renderPlant(rows[i], snapshot);
     assert.ok(remote.complete);
@@ -371,6 +372,35 @@ test("neighboring growth maps render byte-for-byte through the region cache, inc
     for (const [i, row] of rows.entries()) assert.deepEqual(await renderPlant(row, snapshot), expected[i]);
     assert.deepEqual(work(), {runs: 2, decodes: 1, crops: 15});
   }
+});
+
+test("a split leaf stage changes just the selected sheet, including missing and leafless stages", async t => {
+  const {directory, select, work} = await setup(t);
+  const original = image([80, 32, 128, 128, 128, 255, 255, 48].flatMap(c => Array(8).fill(c)), 8);
+  const second = image(Array.from({length: 16}, (_, i) => 100 + i), 8);
+  await writeFile(join(directory, "ore.png"), original);
+  await writeFile(join(directory, "stage-2.png"), second);
+  const sources = await AssetLibrary.openSources({paint: directory});
+  t.after(() => sources.close());
+  const snapshot = await select("1.0.1", original, {"stage-2.png": second});
+  const queries = [18000, 0].flatMap(left => [1, 2, 3, 4].map(treeStageIndex => ({
+    type: "plant", name: "split", state: {...age(left, 8), treeStageIndex},
+  })));
+  const rows = await snapshot.getPlantPictures(queries);
+  assert.deepEqual(work(), {runs: 2, decodes: 0, crops: 0});
+  for (const row of rows) {
+    const stage = row.state.treeStageIndex;
+    const local = await renderPlant(plantPicture(split, row.state), sources);
+    const remote = await renderPlant(row, snapshot);
+    assert.deepEqual(remote, local);
+    assert.equal(remote.complete, stage !== 3);
+    const leaves = remote.layers.find(layer => layer.part === "leaves");
+    if (stage === 3) assert.deepEqual(remote.gaps, [{part: "leaves", field: "variations[7].leaves", reason: "missing-file"}]);
+    if (stage <= 2) assert.equal(leaves.rgba[0], stage === 1 ? 32 : 115);
+    else assert.equal(leaves, undefined);
+    assert.equal(remote.layers.find(layer => layer.part === "trunk").rgba[0], 80);
+  }
+  assert.deepEqual(work(), {runs: 2, decodes: 2, crops: 9});
 });
 
 test("the service reports plant gaps and never treats a missing map as a finished plant", async t => {

@@ -51,12 +51,13 @@ function sameMound(frame, sprite) {
 
 export function plantPicture(prototype, state = {}) {
   const inputs = [], gaps = [], excluded = [];
-  let growth = null;
-  const result = () => ({inputs, growth, gaps, excluded, complete: inputs.length > 0 && !gaps.length});
+  let growth = null, observed = {};
+  const result = () => ({state: observed, inputs, growth, gaps, excluded, complete: inputs.length > 0 && !gaps.length});
   const gap = (part, field, reason) => { gaps.push({part, field, reason}); };
   const reject = (field, reason) => { gap("plant", field, reason); return result(); };
   if (prototype?.type !== "plant") return reject("type", "unsupported-type");
   if (!record(state) || Object.keys(state).some(k => !plantFields.includes(k))) return reject("state", "unsupported-state");
+  observed = {...state};
 
   // Mod scripts can attach the entire visible animation to an empty entity.
   // Neither its phase nor its glow can be recovered from the prototype.

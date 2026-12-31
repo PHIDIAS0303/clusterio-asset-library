@@ -211,7 +211,7 @@ export interface TreeResult extends Omit<TreePicture, "layers"> {
 export interface PlantQuery { type: "plant"; name: string; state?: PlantState }
 export interface PlantResult extends Omit<PlantPicture, "inputs"> {
   readonly revision: string;
-  readonly type: "plant"; readonly name: string; readonly state: Readonly<PlantState>;
+  readonly type: "plant"; readonly name: string;
   readonly inputs: readonly (PlantInput & {readonly source: OriginalSheet})[];
 }
 
