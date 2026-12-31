@@ -9,6 +9,7 @@ import {railMeasurements} from "./definitions/rail-ids.js";
 import {beltTables} from "./assets/belts.js";
 import {pipeTables} from "./assets/pipes.js";
 import {machinePictures} from "./assets/machines.js";
+import {naturalPictures} from "./assets/natural.js";
 import {vehicleTables} from "./assets/vehicles.js";
 import {railProfile} from "./assets/rail-profile.js";
 import {definitions} from "./definitions/resolve.js";
@@ -82,6 +83,7 @@ async function initialize(store, options) {
     async pipes(revision) { return pipeTables(await resolver.open(revision)); },
     async vehicles(revision) { return vehicleTables(await resolver.open(revision)); },
     async machines(revision, queries) { return machinePictures(await resolver.open(revision), queries); },
+    async natural(revision, queries) { return naturalPictures(await resolver.open(revision), queries); },
     async railProfile(revision) { return railProfile(await resolver.open(revision), measure); },
     async batch(revision, requests) {
       const originals = Array.isArray(requests) && requests.every(query => query?.kind === "original" || query?.kind === "region");

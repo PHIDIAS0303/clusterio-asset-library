@@ -94,6 +94,43 @@ for (const [index, piece] of pieces.entries()) {
 
 The service checks the digest against the path in that revision. A missing or changed source gives a gap. Omit `size` for native pixels. The entire sheet passes through unchanged. A smaller rectangle shares its crop with other consumers. Optional `size: {width, height}` reduces the rectangle to those exact dimensions without padding. Neither dimension may increase. The request applies no tint, opacity, placement or compositing. A region is an on-demand operation, so it cannot be declared as a readiness requirement.
 
+## Solid ore
+
+Use `naturalPicture(prototype, state)` offline or `snapshot.getNaturalPictures(queries)` on a pinned service snapshot.
+Supply the remaining `amount` of **one deposit** and its observed, one-based `LuaEntity.graphics_variation`.
+An omitted or null variation gives a `missing-graphics-variation` gap, even on a one-column sheet.
+A patch total cannot identify a deposit's picture.
+
+```js
+import {naturalPicture} from "@solarcloud7/clusterio-asset-library/natural";
+
+const state = {amount: 15000, graphicsVariation: 8};
+const offline = naturalPicture(prototype, state);
+if (offline.complete) console.log(offline.layers[0].filename, offline.layers[0].region);
+
+if (!snapshot.getNaturalPictures) throw new Error("Upgrade the Asset Library client");
+const [picture] = await snapshot.getNaturalPictures([{type: "resource", name: "iron-ore", state}]);
+if (picture.complete) {
+  const [{source, region}] = picture.layers;
+  const [piece] = await snapshot.batch([{kind: "region", path: source.path, sha256: source.sha256, region}]);
+  if (piece.gaps.length) throw new Error(piece.gaps[0].reason);
+  const png = await piece.layers[0].image.toPNG();
+  console.log(region, png.length);
+} else {
+  for (const gap of picture.gaps) console.warn(gap.part, gap.field, gap.reason);
+}
+```
+
+For a finite solid resource with a single `stages.sheet`, the first descending `stage_counts` entry at or below the
+amount selects the row. Smaller amounts stay on the last row. The graphics variation selects the column.
+The native rectangle uses zero-based pixels. `shift` contains the prototype shift in tiles. The
+`randomizeVisualPosition` flag reflects `randomize_visual_position`, which defaults to true. The caller places the deposit.
+
+Offline completeness covers selection only. The service also checks the original and rectangle, then attaches
+`source` and a lazy `image` of the whole sheet. A valid body can accompany an unsupported effect with
+`complete: false`. Infinite resources, fluid wells and unsupported layouts return gaps. A service without
+this endpoint rejects with `INCOMPATIBLE_SERVICE`. Existing sprite and region queries keep their behavior.
+
 ## Errors, missing artwork and tests
 
 Each error of a connection has a stable `code`, such as `SELECTION_UNAVAILABLE` with the `phase` and `reason`. On a controller connection, `await pack.status()` says why a pack has no artwork. `onError` hears of an outage once, and `onRestored` when it is over. The [consumer guide](https://github.com/solarcloud7/clusterio-asset-library/blob/main/docs/consumers/integrating.md) lists the codes and states.

@@ -1,5 +1,6 @@
 import type {BeltLayer, BeltTable} from "../belts/index.js";
 import type {MachineLayer, MachineOptions, MachinePicture} from "../machines/index.js";
+import type {NaturalLayer, NaturalPicture, NaturalState} from "../natural/index.js";
 import type {LayerStyle, PipePicture, Region} from "../pipes/index.js";
 import type {Columns1, Dir16, RailProfile} from "../rails/index.js";
 import type {AssetErrorCode, AssetImage, AssetReader, DefinitionIdentity, IconEntry, IconMenu, IconQuery, ModPin, ServicePart, Signal} from "../index.js";
@@ -195,6 +196,12 @@ export interface Machine extends Omit<MachinePicture, "layers"> {
   readonly type: string; readonly name: string; readonly layers: readonly (MachineLayer & WithSheet)[];
 }
 
+export interface NaturalQuery { type: "resource"; name: string; state?: NaturalState }
+export interface NaturalResult extends Omit<NaturalPicture, "layers"> {
+  readonly type: "resource"; readonly name: string; readonly state: Readonly<NaturalState>;
+  readonly layers: readonly (NaturalLayer & WithSheet)[];
+}
+
 export interface ServiceSnapshot extends ServiceReader {
   /** Group and subgroup order with concrete prototype references. Undefined on older services. */
   getIconMenu?(categories: readonly string[]): Promise<IconMenu | undefined>;
@@ -214,6 +221,8 @@ export interface ServiceSnapshot extends ServiceReader {
   getVehicles(): Promise<{rows: readonly Vehicle[]; gaps: readonly TableGap[]}>;
   /** The answers of `machinePicture` in the order of the queries, each layer with its original sheet. */
   getMachines(queries: readonly MachineQuery[]): Promise<readonly Machine[]>;
+  /** Solid resource pictures in request order. Older clients may lack this method. */
+  getNaturalPictures?(queries: readonly NaturalQuery[]): Promise<readonly NaturalResult[]>;
   /** Explicitly request ground rail data. The first request may run a private measurement. */
   railProfile(): Promise<RailProfile & {definitionIdentity: DefinitionIdentity}>;
   /** Both checks contact the service. A failed connection rejects. */

@@ -105,6 +105,14 @@ test("vehicles match their types", async t => {
   assert.deepEqual(problems([["Awaited<ReturnType<library.ServiceSnapshot[\"getVehicles\"]>>", vehicles]]), []);
 });
 
+test("natural pictures and observation gaps match their types", async t => {
+  const snapshot = await openBelts(t);
+  const pictures = await snapshot.getNaturalPictures([{type: "resource", name: "ore", state: {amount: 5, graphicsVariation: 2}},
+    {type: "resource", name: "ore", state: {amount: 5}}]);
+  assert.ok(pictures[0].complete && pictures[0].layers.length && pictures[1].gaps.length);
+  assert.deepEqual(problems([["Awaited<ReturnType<NonNullable<library.ServiceSnapshot[\"getNaturalPictures\"]>>>", pictures]]), []);
+});
+
 test("the pictures of machines match their types", async t => {
   const snapshot = await openBelts(t), query = {type: "storage-tank", name: "storage-tank", options: {connections: {"fluid_box.pipe_connections[0]": "open"}}};
   const machines = await snapshot.getMachines([query, {type: "storage-tank", name: "none"}]);

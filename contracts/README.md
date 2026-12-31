@@ -37,6 +37,7 @@ Request and Answer name a definition in the schema. Path values follow the same 
 | GET | `revisions/{revision}/pipes` | — | `pipes` | Every kind of pipe with a named picture for each combination of connected sides |
 | GET | `revisions/{revision}/vehicles` | — | `vehicles` | Every kind of locomotive and wagon: its prototype, the input of `vehiclePicture`, and the original files of all its pictures. `gaps` of a row name the definitions that can't be drawn, and their unusable files are left out |
 | POST | `revisions/{revision}/machines` | `machineQueries` | `machines` | One to 256 of `{type, name, options?}`. The answers of `machinePicture` in request order, each layer with its original sheet. An option it doesn't know is a gap |
+| POST | `revisions/{revision}/natural` | `naturalQueries` | `natural` | One to 256 of `{type: "resource", name, state?}`. Returns [solid ore pictures](../packages/asset-library/README.md#solid-ore) in request order with the observed state and original sheet descriptors. |
 | GET | `revisions/{revision}/images/{sha256}` | — | PNG | Exact prepared PNG. Include `?original=…` for the verified source path of an original |
 | GET | `events` | — | `change` | An answer that stays open and [says what changed](#changes) |
 | GET | `stats` | — | `stats` | Administrative counters for this process |
@@ -85,6 +86,14 @@ data: {"parts":["dashboard","selections"],"selections":["clusterio.default"]}
 - **A service up to version 0.9.0** answers 404. Ask it regularly instead.
 
 ## Requests and images
+
+For `natural`, send the amount and one-based graphics variation of a single finite solid deposit in `state`.
+The only state fields are `amount` and `graphicsVariation`. Both accept numbers or null and both may be omitted.
+Missing, nonpositive, noninteger or out-of-range observations give per-row gaps. Unknown keys and malformed
+requests return 400. The response repeats the revision and each row's type, name and state (empty object if omitted).
+Only a verified layer without gaps is complete. A body can be usable while an effect is unresolved.
+Fetch the original sheet or pass its path, digest and the selected rectangle to `batch` on that same revision.
+The prototype's position randomization flag carries no world coordinates.
 
 Pin the returned `revision` once for a job. Use `generation` to distinguish changes to the assignment, including switching away and back. The service keeps older revisions readable. Use a fresh check immediately before a current-selection action.
 

@@ -188,6 +188,45 @@
         }}
       }
     },
+    "naturalState": {
+      "type": "object", "additionalProperties": false,
+      "properties": {"amount": {"type": ["number", "null"]}, "graphicsVariation": {"type": ["number", "null"]}}
+    },
+    "naturalQueries": {"type": "array", "minItems": 1, "maxItems": 256, "items": {
+      "type": "object", "required": ["type", "name"], "additionalProperties": false,
+      "properties": {
+        "type": {"const": "resource"}, "name": {"$ref": "#/definitions/name"}, "state": {"$ref": "#/definitions/naturalState"}
+      }
+    }},
+    "natural": {
+      "type": "object", "required": ["revision", "rows"],
+      "properties": {
+        "revision": {"$ref": "#/definitions/digest"},
+        "rows": {"type": "array", "minItems": 1, "maxItems": 256, "items": {
+          "type": "object", "required": ["type", "name", "state", "complete", "layers", "gaps"],
+          "properties": {
+            "type": {"const": "resource"}, "name": {"$ref": "#/definitions/name"}, "state": {"$ref": "#/definitions/naturalState"},
+            "complete": {"type": "boolean"},
+            "gaps": {"type": "array", "items": {
+              "type": "object", "required": ["part", "field", "reason"],
+              "properties": {"part": {"enum": ["body", "effect"]}, "field": {"type": "string"}, "reason": {"type": "string"}}
+            }},
+            "layers": {"type": "array", "maxItems": 1, "items": {
+              "type": "object", "allOf": [{"$ref": "#/definitions/layerStyle"}],
+              "required": ["path", "filename", "region", "renderLayer", "randomizeVisualPosition"],
+              "properties": {
+                "path": {"const": "stages.sheet"}, "filename": {"$ref": "#/definitions/name"},
+                "region": {"$ref": "#/definitions/region"}, "role": {"const": "body"}, "blend": {"const": "normal"},
+                "renderLayer": {"const": "resource"}, "randomizeVisualPosition": {"type": "boolean"}
+              }
+            }}
+          },
+          "if": {"properties": {"complete": {"const": true}}},
+          "then": {"properties": {"layers": {"type": "array", "minItems": 1}, "gaps": {"type": "array", "maxItems": 0}}},
+          "else": {"properties": {"gaps": {"type": "array", "minItems": 1}}}
+        }}
+      }
+    },
     "railHeading": {"enum": [0, 2, 4, 6, 8, 10, 12, 14]},
     "railProfile": {
       "type": "object",
