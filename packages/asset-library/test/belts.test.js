@@ -36,12 +36,46 @@ test("frames and parts match belts that were photographed in the game", () => {
 test("every direction and curve starts and ends on the right side", () => {
   const belt = stock(16, 0.03125);
   const rows = (direction, shape) => beltParts(belt, {direction, shape, inputs: 0, outputs: 0}).parts.map(({row}) => row);
-  assert.deepEqual([0, 4, 8, 12].map(direction => rows(direction)), [["starting_south", "north", "ending_north"],
-    ["starting_west", "east", "ending_east"], ["starting_north", "south", "ending_south"], ["starting_east", "west", "ending_west"]]);
-  assert.deepEqual([0, 4, 8, 12].map(direction => rows(direction, "right")[1]),
-    ["east_to_north", "south_to_east", "west_to_south", "north_to_west"]);
-  assert.deepEqual([0, 4, 8, 12].map(direction => rows(direction, "left")[1]),
-    ["west_to_north", "north_to_east", "east_to_south", "south_to_west"]);
+  // Starts share the body's draw layer. The northern or western tile draws first. Ends are always on top.
+  assert.deepEqual([0, 4, 8, 12].map(direction => rows(direction)), [
+    ["north", "starting_south", "ending_north"], ["starting_west", "east", "ending_east"],
+    ["starting_north", "south", "ending_south"], ["west", "starting_east", "ending_west"]]);
+  assert.deepEqual([0, 4, 8, 12].map(direction => rows(direction, "right")), [
+    ["east_to_north", "starting_east", "ending_north"], ["south_to_east", "starting_south", "ending_east"],
+    ["starting_west", "west_to_south", "ending_south"], ["starting_north", "north_to_west", "ending_west"]]);
+  assert.deepEqual([0, 4, 8, 12].map(direction => rows(direction, "left")), [
+    ["starting_west", "west_to_north", "ending_north"], ["starting_north", "north_to_east", "ending_east"],
+    ["east_to_south", "starting_east", "ending_south"], ["south_to_west", "starting_south", "ending_west"]]);
+});
+
+test("only an observed side feed adds an end to a belt with one output", () => {
+  const belt = stock(64, 0.125, true);
+  for (const [direction, end, offset] of [[0, "ending_north", [0, -1]], [4, "ending_east", [1, 0]],
+    [8, "ending_south", [0, 1]], [12, "ending_west", [-1, 0]]]) {
+    for (const inputs of [0, 1, 2, undefined]) {
+      const state = Object.freeze({direction, inputs, outputs: 1, frame: 36});
+      const ordinary = beltParts(belt, state);
+      assert.deepEqual(beltParts(belt, {...state, sideFeed: false}), ordinary);
+      assert.ok(!ordinary.parts.some(part => part.role === "end"));
+      const {parts, unknown} = beltParts(belt, {...state, sideFeed: true});
+      assert.deepEqual(unknown, inputs === undefined ? ["start"] : []);
+      assert.deepEqual(parts.slice(0, -1), ordinary.parts);
+      const cap = parts.at(-1);
+      assert.equal(cap.role, "end");
+      assert.equal(cap.row, end);
+      assert.deepEqual(cap.offset, offset);
+      assert.deepEqual(cap.layers[0].region, {left: 128 * 36, top: 128 * names.indexOf(end), width: 128, height: 128});
+    }
+  }
+  for (const outputs of [undefined, 0, 2]) {
+    assert.throws(() => beltParts(belt, {direction: 4, outputs, sideFeed: true}), RangeError);
+    assert.deepEqual(beltParts(belt, {direction: 4, outputs, sideFeed: false}), beltParts(belt, {direction: 4, outputs}));
+  }
+  const curved = beltParts(belt, {direction: 0, shape: "left", inputs: 1, outputs: 1, sideFeed: true});
+  assert.deepEqual(curved.parts.map(p => p.row), ["west_to_north", "ending_north"]);
+  for (const sideFeed of [0, 1, null, "true"]) {
+    assert.throws(() => beltParts(belt, {direction: 4, outputs: 1, sideFeed}), RangeError);
+  }
 });
 
 test("unknown connections stay unknown and wrong input is refused", () => {

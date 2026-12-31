@@ -318,6 +318,9 @@ async function beltsAndPipes() {
   const snapshot = await AssetLibrary.connectService({url: "http://localhost", token: "x"}).forPack("default").snapshot();
   const [belt] = (await snapshot.getBelts()).rows;
   const {parts, unknown} = beltParts(belt, {direction: 4, shape: "left", frame: beltFrame(belt, {tick: 3, x: 1, y: 2})});
+  beltParts(belt, {direction: 12, inputs: 0, outputs: 1, sideFeed: true});
+  // @ts-expect-error Feed direction is an observation separate from the count.
+  beltParts(belt, {direction: 0, outputs: 1, sideFeed: 1});
   const [{image, region: {left}}] = parts[0].layers, end: "start" | "end" | undefined = unknown[0];
   if (parts[0].role === "body") await image.toPNG();
   const [pipe] = (await snapshot.getPipes()).rows;

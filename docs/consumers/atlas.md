@@ -78,7 +78,8 @@ const {rows: pipes} = await snapshot.getPipes();
 const layers = pipes[0].pictures[pipePicture({north: true, east: false, south: true, west: false})];
 ```
 
-- `beltParts` returns the parts from back to front. An open end reaches onto the next tile, `offset` tiles away.
+- `beltParts` returns the parts from back to front. A start on the tile north or west of the body draws first. A start to the south or east draws after the body. Draw ends last. When combining belts, order starts and bodies by their own tile y then x, including each part's `offset`.
+- Pass `sideFeed: true` on the **feeding belt** when its one output enters the side of a straight belt with two inputs. Keep `outputs: 1`. The selector adds an end on the receiving tile. Omit the flag or pass `false` for the previous count-only selection. Atlas observes the neighbor and distinguishes these cases in its cache.
 - Each part and each pipe picture has layers from back to front. Most have one. A mod can add a colored one, so apply `tint` and `blend`. The roles `body` and `glow` are ordinary artwork. The game draws a glow once more as a light. The other roles are `shadow` and `light`.
 - Give `inputs` and `outputs` only when they are known. Otherwise the end is listed in `unknown`, and Atlas decides.
 - The rules need no network and no Node, so a page can load `belts/index.js` and `pipes/index.js`. Keep the two folders beside each other.

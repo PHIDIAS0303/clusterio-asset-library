@@ -43,4 +43,6 @@ export function beltRegion(belt: Pick<BeltTable, "rows" | "frames">, layer: Pick
 /** The parts of one belt from back to front. Ends whose connections aren't known are named in `unknown`. */
 export function beltParts<Layer extends BeltLayer>(belt: BeltTable<Layer>, state: {
   direction: 0 | 4 | 8 | 12; shape?: BeltShape; inputs?: number; outputs?: number; frame?: number;
+  /** True if the one output feeds the side of a straight belt with two inputs. Omit to use only the counts. */
+  sideFeed?: boolean;
 }): {parts: BeltPart<Layer>[]; unknown: Exclude<BeltRole, "body">[]};
