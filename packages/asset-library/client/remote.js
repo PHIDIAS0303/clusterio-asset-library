@@ -47,6 +47,24 @@ function isAnswer(row, revision, {kind, type, name, path, state, region, sha256,
   return row.name === name && (type === undefined || row.type === type);
 }
 
+// Several queries can ask for different cells of the same deposit type in one batch.
+function naturalAnswer(row, {state}) {
+  if (!row.state || typeof row.state !== "object" || Array.isArray(row.state) ||
+      row.state.amount !== state?.amount || row.state.graphicsVariation !== state?.graphicsVariation ||
+      !Array.isArray(row.gaps) || !Array.isArray(row.layers) || row.layers.length > 1 ||
+      row.complete !== (row.gaps.length === 0)) return false;
+  if (!row.layers.length) return !row.complete;
+  const layer = row.layers[0], {source, region} = layer ?? {};
+  if (layer?.role !== "body" || layer.path !== "stages.sheet" || layer.renderLayer !== "resource" ||
+      typeof layer.randomizeVisualPosition !== "boolean" || !row.gaps.every(gap => gap?.part === "effect")) return false;
+  return Number.isInteger(row.state.amount) && row.state.amount > 0 && row.state.amount <= 0xffffffff &&
+    Number.isInteger(row.state.graphicsVariation) && row.state.graphicsVariation > 0 &&
+    typeof layer.filename === "string" && layer.filename && layer.filename === source?.path && region &&
+    [region.left, region.top, region.width, region.height].every(Number.isSafeInteger) &&
+    region.left >= 0 && region.top >= 0 && region.width > 0 && region.height > 0 &&
+    region.left + region.width <= source.width && region.top + region.height <= source.height;
+}
+
 // An older service lacks what newer callers ask for. It would ignore a size limit and return the full image.
 function requireSupport(supported, feature) {
   if (!supported) throw failure("INCOMPATIBLE_SERVICE", "Upgrade the Asset Library service. It does not support " + feature);
@@ -142,18 +160,25 @@ function pinned(io, info, current, report, options) {
   const getVehicles = () => table("vehicles", vehicleRuleVersion, vehicle => ({...vehicle,
     files: Object.fromEntries(withImages(vehicle.files.map(source => ({source}))).map(file => [file.source.path, file]))}));
 
-  async function getMachines(queries) {
-    if (!Array.isArray(queries)) throw invalid("Expected a list of machines");
+  async function pictures(kind, queries, matches) {
+    if (!Array.isArray(queries)) throw invalid("Expected a list of " + kind);
     const output = [];
     for (let i = 0; i < queries.length; i += batchSize) {
-      const slice = queries.slice(i, i + batchSize), answer = await ask("machines", "POST", slice);
-      if (answer.revision !== revision || answer.rows?.length !== slice.length
-        || !slice.every(({type, name}, index) => answer.rows[index].type === type && answer.rows[index].name === name)) {
-        throw conflict("Unexpected machines answer");
+      const slice = queries.slice(i, i + batchSize), answer = await ask(kind, "POST", slice);
+      if (answer?.revision !== revision || !Array.isArray(answer.rows) || answer.rows.length !== slice.length ||
+          !answer.rows.every((row, i) => row?.type === slice[i].type && row.name === slice[i].name && matches(row, slice[i]))) {
+        throw conflict("Unexpected " + kind + " answer");
       }
       output.push(...answer.rows.map(row => ({...row, layers: withImages(row.layers)})));
     }
     return output;
+  }
+  const getMachines = queries => pictures("machines", queries, () => true);
+  async function getNaturalPictures(queries) {
+    // JSON would turn a non-finite observation into a missing observation.
+    if (Array.isArray(queries) && queries.some(q => [q?.state?.amount, q?.state?.graphicsVariation]
+      .some(value => value != null && !Number.isFinite(value)))) throw invalid("Invalid resource state");
+    return pictures("natural", queries, naturalAnswer);
   }
 
   async function getIconMenu(categories) {
@@ -240,7 +265,8 @@ function pinned(io, info, current, report, options) {
   }
   return Object.freeze({
     name, revision, identity: generation, packId, definitionIdentity: info.definitionIdentity,
-    batch: queries => batch(queries), railProfile, getBelts, getPipes, getVehicles, getMachines, getIcon, getIcons, getNativeIcon, listIcons, getInventory, getIconMenu, isCurrent,
+    batch: queries => batch(queries), railProfile, getBelts, getPipes, getVehicles, getMachines, getNaturalPictures,
+    getIcon, getIcons, getNativeIcon, listIcons, getInventory, getIconMenu, isCurrent,
     async assertCurrent() { if (!await isCurrent()) throw failure("STALE", "Stale asset snapshot"); },
     async getSignalIcon(signal) { return getIcon(signalQuery(signal)); },
     async getLayers(query) { return (await batch([{...query, kind: "sprite"}]))[0]; },

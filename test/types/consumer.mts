@@ -243,6 +243,24 @@ export async function besidePipe(prototype: Record<string, unknown>, state: Conn
   return {png, scene: parts.sort(drawingOrder), source: layers[0].source.path};
 }
 
+import {naturalPicture, type NaturalState, type NaturalGapReason} from "@solarcloud7/clusterio-asset-library/natural";
+export async function deposit(prototype: Record<string, unknown>, state: NaturalState) {
+  const picture = naturalPicture(prototype, state);
+  if (!picture.complete) {
+    const reason: NaturalGapReason = picture.gaps[0].reason;
+    return reason;
+  }
+  // @ts-expect-error Placement is a consumer concern.
+  naturalPicture(prototype, {amount: 50, x: 1, y: 2});
+  const snapshot = await AssetLibrary.connectService({url: "http://localhost", token: "x"}).principal().snapshot();
+  if (!snapshot.getNaturalPictures) return;
+  const [answer] = await snapshot.getNaturalPictures([{type: "resource", name: "ore", state}]);
+  if (!answer.complete) return answer.gaps;
+  const {region, source, randomizeVisualPosition} = answer.layers[0];
+  const pieces = await snapshot.batch([{kind: "region", path: source.path, sha256: source.sha256, region}]);
+  return {pieces, randomizeVisualPosition};
+}
+
 import {beltFrame, beltParts} from "@solarcloud7/clusterio-asset-library/belts";
 import {pipePicture} from "@solarcloud7/clusterio-asset-library/pipes";
 async function beltsAndPipes() {

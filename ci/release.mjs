@@ -37,6 +37,8 @@ const files = [
   "machines/reasons.js",
   "machines/special.js",
   "machines/tints.js",
+  "natural/index.d.ts",
+  "natural/index.js",
   "offline/cache.js",
   "offline/definitions.js",
   "offline/exporter.js",
@@ -92,7 +94,7 @@ export function validateLibrary(key, pkg, paths, version) {
   assert.deepEqual(paths.toSorted(), files, `Unexpected contents of ${key}`);
   assert.deepEqual(pkg.exports, {".": "./index.js", "./provider": "./provider.js",
     "./offline": "./offline/index.js", "./belts": "./belts/index.js", "./machines": "./machines/index.js",
-    "./pipes": "./pipes/index.js", "./testing": "./testing.js",
+    "./natural": "./natural/index.js", "./pipes": "./pipes/index.js", "./testing": "./testing.js",
     "./rails": "./rails/index.js",
     "./rails/elevated": "./rails/elevated.js", "./rails/signals": "./rails/signals.js",
     "./vehicles": "./vehicles/index.js"});
