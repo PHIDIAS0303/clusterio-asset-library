@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import {runInNewContext} from "node:vm";
 import {plantPicture, renderPlant, treePicture, naturalPicture} from "@solarcloud7/clusterio-asset-library/natural";
 import {machinePicture} from "@solarcloud7/clusterio-asset-library/machines";
 import {age, plant, plantCell, plantPixels} from "../../../test/fixtures/plant.mjs";
@@ -80,6 +81,21 @@ test("a juvenile reads each original once and paints only color parts, with a se
   rendered.layers[0].shift[0] = 12;
   assert.deepEqual(picture.inputs[0].shift, [0, 0]);
   assert.deepEqual(bytes, before);
+});
+
+test("a cache in another JavaScript context can supply unsigned RGBA views without copying", async () => {
+  const picture = plantPicture(plant(), age(50)), bytes = plantPixels();
+  const read = sheet => ({region: {top}}) => sheet.subarray(top * 4, top * 4 + 4);
+  const local = await renderPlant(picture, read(bytes));
+  assert.ok(local.complete);
+  const [raw, clamped, signed] = runInNewContext(
+    "[new Uint8Array(buffer), new Uint8ClampedArray(buffer), new Int8Array(buffer)]", {buffer: bytes.buffer});
+  for (const sheet of [raw, clamped]) {
+    assert.deepEqual(await renderPlant(picture, read(sheet)), local);
+  }
+  const invalid = await renderPlant(picture, read(signed));
+  assert.equal(invalid.complete, false);
+  assert.equal(invalid.gaps[0].reason, "invalid-geometry");
 });
 
 test("the mound starts fading at the midpoint and keeps its premultiplied color through the last tick", async () => {
@@ -195,7 +211,8 @@ test("a missing source or malformed crop never makes growth ready or supplies a 
     if (input.part.startsWith("harvest")) assert.ok(!parts.includes("leaves"));
     if (input.part === "trunk_alpha") assert.ok(!parts.includes("trunk"));
   }
-  for (const reader of [() => new Uint8Array(3), () => new Float32Array(4),
+  for (const reader of [() => new Uint8Array(3), () => new Float32Array(4), () => new Uint16Array(2),
+    () => new DataView(new ArrayBuffer(4)),
     {getTexture: () => ({width: 1, height: 1, toRGBA: () => new Uint8Array(4)})}]) {
     const result = await renderPlant(picture, reader);
     assert.ok(!result.complete && result.gaps.some(g => g.reason === "invalid-geometry"));

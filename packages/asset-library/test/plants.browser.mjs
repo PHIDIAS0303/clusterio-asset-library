@@ -22,11 +22,14 @@ test("an offline browser renders juvenile and mature cells without a service or 
   const pixels = plantPixels();
   const actual = await page.evaluate(async ({p, states, bytes}) => {
     const {plantPicture, renderPlant} = await import("https://offline.invalid/natural/index.js");
-    const canvas = new OffscreenCanvas(1, 8).getContext("2d");
+    // A caller can keep its texture cache in a same-origin frame.
+    const frame = document.body.appendChild(document.createElement("iframe"));
+    const canvas = new frame.contentWindow.OffscreenCanvas(1, 8).getContext("2d");
     const sheet = canvas.createImageData(1, 8);
     sheet.data.set(bytes);
     canvas.putImageData(sheet, 0, 0);
     const read = ({region: {left, top, width, height}}) => canvas.getImageData(left, top, width, height).data;
+    if (sheet.data instanceof Uint8ClampedArray) throw new Error("Expected a cross-frame pixel buffer");
     return Promise.all(states.map(async state => {
       const {complete, gaps, layers} = await renderPlant(plantPicture(p, state), read);
       return {complete, gaps, layers: layers.map(l => ({...l, rgba: [...l.rgba]}))};

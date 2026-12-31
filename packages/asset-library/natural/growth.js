@@ -2,7 +2,10 @@ import {paintPlant} from "./plant-pixels.js";
 import {plantMaps, plantParts, validGrowth} from "./plants.js";
 
 function rgba(data, width, height) {
-  return (data instanceof Uint8Array || data instanceof Uint8ClampedArray) && data.length === 4 * width * height;
+  // A texture cache can live in a different frame with its own constructors.
+  if (!ArrayBuffer.isView(data) || data.byteLength !== 4 * width * height) return false;
+  const type = Object.prototype.toString.call(data);
+  return type === "[object Uint8Array]" || type === "[object Uint8ClampedArray]";
 }
 
 function visible(rgba) {
