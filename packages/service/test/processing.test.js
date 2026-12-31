@@ -118,6 +118,47 @@ test("whole images are free and an interrupted operation releases its waiters", 
   assert.equal(engine.stats.tints, 1);
 });
 
+test("profiled PNG crops keep source and display values separate across cache reuse", async t => {
+  const {store, layer} = await setup(t);
+  const png = await sharp(deepTile(8)).toColourspace("srgb").withIccProfile("p3").png().toBuffer();
+  const entry = await store.put(await stage(store.root, Readable.from([png])));
+  entry.png = {width: 8, height: 8};
+  const raw = PNG.sync.read(png).data;
+  const display = await sharp(png).toColourspace("srgb").ensureAlpha().raw().toBuffer();
+  assert.notDeepEqual(raw, display);
+  const queries = [true, false].flatMap(sourcePixels => [0, 4].map(top => ({
+    ...layer, entry, sourcePixels, tint: [1, 1, 1, 1], region: {left: 0, top, width: 8, height: 4},
+  })));
+  for (const cold of [true, false]) {
+    const engine = processor(store, {pixelCacheBytes: 0});
+    await engine.withSheet(entry.sha256, async () => {
+      for (const query of queries) {
+        const result = await engine.prepare(query);
+        const bytes = await engine.readPrepared(result.sha256);
+        const start = 4 * query.region.top * 8;
+        const expected = (query.sourcePixels ? raw : display).subarray(start, start + 4 * 4 * 8);
+        assert.deepEqual(PNG.sync.read(bytes).data, expected);
+      }
+    });
+    assert.equal(engine.stats.decodes, cold ? 2 : 0);
+    assert.equal(engine.stats.crops, cold ? 4 : 0);
+  }
+});
+
+test("native source crops preserve a palette's channels even under transparent pixels", async t => {
+  const {store, layer} = await setup(t);
+  const data = Buffer.from([215, 91, 31, 0, 76, 125, 71, 14, 13, 57, 23, 150, 250, 215, 70, 255]);
+  const png = await sharp(data, {raw: {width: 2, height: 2, channels: 4}}).png({palette: true}).toBuffer();
+  assert.ok(png.includes("tRNS"));
+  const entry = await store.put(await stage(store.root, Readable.from([png])));
+  entry.png = {width: 2, height: 2};
+  const engine = processor(store);
+  const result = await engine.prepare({...layer, entry, sourcePixels: true, tint: [1, 1, 1, 1],
+    region: {left: 0, top: 0, width: 2, height: 1}});
+  const crop = PNG.sync.read(await engine.readPrepared(result.sha256));
+  assert.deepEqual(crop.data, PNG.sync.read(png).data.subarray(0, 8));
+});
+
 test("completed icons match the exporter and decode identically in every client", async t => {
   const {store} = await setup(t);
   const deep = deepTile(48);

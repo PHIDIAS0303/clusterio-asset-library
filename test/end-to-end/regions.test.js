@@ -55,6 +55,11 @@ test("a native sheet passes through, two regions share one decode across request
   assert.deepEqual(first, second);
   assert.deepEqual(first[0], first[2]);
   assert.notDeepEqual(first[0], first[1]);
+  const literal = await a.batch(requests.map(query => ({...query, sourcePixels: true})));
+  for (const [i, {layers: [layer]}] of literal.entries()) {
+    assert.equal(layer.sourcePixels, true);
+    assert.deepEqual(await layer.image.toPNG(), first[i]);
+  }
   const b = await f.select("1.0.1");
   assert.notEqual(a.revision, b.revision);
   assert.deepEqual(await read(b), first);
@@ -66,6 +71,19 @@ test("a native sheet passes through, two regions share one decode across request
   const renders = events.filter(e => e.action === "render").map(e => e.key);
   assert.equal(renders.length, 2);
   assert.deepEqual(new Set(events.filter(e => e.action === "hit").map(e => e.key)), new Set(renders));
+});
+
+test("a region must confirm the requested channel values before a caller draws it", async t => {
+  const f = await setup(t), snapshot = await f.select("1.0.0"), real = fetch;
+  const {mock} = t.mock.method(globalThis, "fetch", async (...args) => {
+    const rows = await (await real(...args)).json();
+    delete rows[0].layers[0].sourcePixels;
+    return Response.json(rows);
+  });
+  await assert.rejects(snapshot.batch([{...half, sourcePixels: true}]), {code: "INVALID_RESPONSE"});
+  mock.restore();
+  const [regular] = await snapshot.batch([half]);
+  assert.equal(regular.layers[0].sourcePixels, undefined);
 });
 
 test("rectangular reductions reuse exact dimensions and stay independent of native frames", async t => {
@@ -104,7 +122,8 @@ test("region requests bind the source to the revision and repair only damaged pr
   assert.equal(stale.layers.length + outside.layers.length, 0);
   assert.notEqual(valid.layers[0].image.sha256, id);
   assert.equal((await a.batch([half]))[0].layers[0].image.sha256, id);
-  for (const invalid of [{sha256: ""}, {region: null}, {tint: [0, 0, 0, 0]}, {size: {width: 3, height: 1}}]) {
+  for (const invalid of [{sha256: ""}, {region: null}, {tint: [0, 0, 0, 0]}, {size: {width: 3, height: 1}},
+    {sourcePixels: false}, {sourcePixels: 1}, {sourcePixels: true, size: {width: 1, height: 1}}]) {
     await assert.rejects(a.batch([{...half, ...invalid}]));
   }
   await rm(join(f.directory, "objects", half.sha256.slice(0, 2), half.sha256));

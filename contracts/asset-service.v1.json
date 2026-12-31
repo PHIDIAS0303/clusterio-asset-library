@@ -311,6 +311,112 @@
         }}
       }
     },
+    "plantState": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "graphicsVariation": {"type": ["number", "null"]}, "ticksUntilGrown": {"type": ["number", "null"]},
+        "treeStageIndex": {"type": ["number", "null"]}, "treeColorIndex": {"type": ["number", "null"]},
+        "treeGrayStageIndex": {"type": ["number", "null"]}
+      }
+    },
+    "plantQueries": {"type": "array", "minItems": 1, "maxItems": 256, "items": {
+      "type": "object", "required": ["type", "name"], "additionalProperties": false,
+      "properties": {
+        "type": {"const": "plant"}, "name": {"$ref": "#/definitions/name"}, "state": {"$ref": "#/definitions/plantState"}
+      }
+    }},
+    "plantInput": {
+      "type": "object", "allOf": [{"$ref": "#/definitions/layerStyle"}], "required": ["part", "path", "filename", "region"],
+      "properties": {
+        "part": {"enum": ["mound", "trunk", "leaves", "growth_warp", "trunk_warp", "trunk_alpha", "harvest_warp", "harvest_alpha"]},
+        "path": {"type": "string", "minLength": 1}, "role": {"const": "body"}, "blend": {"const": "normal"},
+        "filename": {"$ref": "#/definitions/name"}, "region": {"$ref": "#/definitions/region"}
+      }
+    },
+    "plantGrowth": {
+      "type": "object", "required": ["ticksUntilGrown", "growthTicks", "progressExponent", "leafFrames"],
+      "properties": {
+        "ticksUntilGrown": {"type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991},
+        "growthTicks": {"$ref": "#/definitions/positive"}, "progressExponent": {"const": 1},
+        "leafFrames": {"enum": [1, 3]}
+      }
+    },
+    "plants": {
+      "type": "object", "required": ["revision", "rows"],
+      "properties": {
+        "revision": {"$ref": "#/definitions/digest"},
+        "rows": {"type": "array", "minItems": 1, "maxItems": 256, "items": {
+          "type": "object", "required": ["type", "name", "state", "complete", "inputs", "growth", "gaps", "excluded"],
+          "properties": {
+            "type": {"const": "plant"}, "name": {"$ref": "#/definitions/name"}, "state": {"$ref": "#/definitions/plantState"},
+            "complete": {"type": "boolean"}, "inputs": {"type": "array", "maxItems": 8, "items": {"$ref": "#/definitions/plantInput"}},
+            "growth": {"anyOf": [{"type": "null"}, {"$ref": "#/definitions/plantGrowth"}]},
+            "gaps": {"type": "array", "items": {
+              "type": "object", "required": ["part", "field", "reason"], "properties": {
+                "part": {"anyOf": [{"enum": ["plant", "effect"]}, {"$ref": "#/definitions/plantInput/properties/part"}]},
+                "field": {"type": "string", "minLength": 1}, "reason": {"type": "string", "minLength": 1}
+              }
+            }},
+            "excluded": {"$ref": "#/definitions/trees/properties/rows/items/properties/excluded"}
+          },
+          "if": {"properties": {"complete": {"const": true}}},
+          "then": {
+            "properties": {
+              "growth": {"type": "object"}, "gaps": {"type": "array", "maxItems": 0},
+              "state": {"type": "object", "required": ["graphicsVariation", "treeStageIndex", "ticksUntilGrown"], "properties": {
+                "graphicsVariation": {"$ref": "#/definitions/positive"}, "treeStageIndex": {"enum": [1, 2, 3, 4]},
+                "ticksUntilGrown": {"$ref": "#/definitions/plantGrowth/properties/ticksUntilGrown"}
+              }}
+            },
+            "allOf": [{
+              "if": {"properties": {"excluded": {"type": "array", "contains": {"type": "object", "properties": {"reason": {"const": "leafless"}}}}}},
+              "then": {"properties": {
+                "state": {"type": "object", "properties": {"treeStageIndex": {"enum": [2, 4]}}},
+                "inputs": {"type": "array", "maxItems": 5, "items": {"type": "object", "properties": {
+                  "part": {"enum": ["mound", "trunk", "growth_warp", "trunk_warp", "trunk_alpha"]}
+                }}}
+              }},
+              "else": {"properties": {
+                "state": {"type": "object", "required": ["treeColorIndex", "treeGrayStageIndex"], "properties": {
+                  "treeStageIndex": {"enum": [1, 2, 3]}, "treeColorIndex": {"$ref": "#/definitions/positive"},
+                  "treeGrayStageIndex": {"type": "integer", "minimum": 0, "maximum": 15}
+                }},
+                "inputs": {"type": "array", "contains": {"type": "object", "properties": {"part": {"const": "leaves"}}}}
+              }}
+            }, {
+              "if": {"properties": {"state": {"type": "object", "properties": {"ticksUntilGrown": {"type": "integer", "minimum": 1}}}}},
+              "then": {"properties": {"inputs": {"type": "array", "oneOf": [
+                {"minItems": 5, "maxItems": 5, "items": [
+                  {"type": "object", "properties": {"part": {"const": "mound"}}},
+                  {"type": "object", "properties": {"part": {"const": "trunk"}}},
+                  {"type": "object", "properties": {"part": {"const": "growth_warp"}}},
+                  {"type": "object", "properties": {"part": {"const": "trunk_warp"}}},
+                  {"type": "object", "properties": {"part": {"const": "trunk_alpha"}}}
+                ]},
+                {"minItems": 8, "maxItems": 8, "items": [
+                  {"type": "object", "properties": {"part": {"const": "mound"}}},
+                  {"type": "object", "properties": {"part": {"const": "trunk"}}},
+                  {"type": "object", "properties": {"part": {"const": "leaves"}}},
+                  {"type": "object", "properties": {"part": {"const": "growth_warp"}}},
+                  {"type": "object", "properties": {"part": {"const": "trunk_warp"}}},
+                  {"type": "object", "properties": {"part": {"const": "trunk_alpha"}}},
+                  {"type": "object", "properties": {"part": {"const": "harvest_warp"}}},
+                  {"type": "object", "properties": {"part": {"const": "harvest_alpha"}}}
+                ]}
+              ]}}},
+              "else": {"properties": {"inputs": {"type": "array", "oneOf": [
+                {"minItems": 1, "maxItems": 1, "items": {"type": "object", "properties": {"part": {"const": "trunk"}}}},
+                {"minItems": 2, "maxItems": 2, "items": [
+                  {"type": "object", "properties": {"part": {"const": "trunk"}}},
+                  {"type": "object", "properties": {"part": {"const": "leaves"}}}
+                ]}
+              ]}}}
+            }]
+          },
+          "else": {"properties": {"gaps": {"type": "array", "minItems": 1}}}
+        }}
+      }
+    },
     "railHeading": {"enum": [0, 2, 4, 6, 8, 10, 12, 14]},
     "railProfile": {
       "type": "object",
@@ -367,6 +473,7 @@
     "requirement": {
       "type": "object", "required": ["kind"],
       "properties": {
+        "sourcePixels": false,
         "kind": {"enum": ["original", "icon", "sprite"]}
       },
       "if": {"properties": {"kind": {"const": "original"}}},
@@ -403,8 +510,10 @@
     },
     "regionRequest": {
       "type": "object", "required": ["kind", "path", "sha256", "region"], "additionalProperties": false,
+      "not": {"required": ["sourcePixels", "size"]},
       "properties": {
         "kind": {"const": "region"},
+        "sourcePixels": {"const": true},
         "path": {"$ref": "#/definitions/texturePath"},
         "sha256": {"$ref": "#/definitions/digest"},
         "region": {
@@ -477,6 +586,7 @@
       "type": "object", "required": ["role", "order", "source", "image", "region", "tint"],
       "properties": {
         "role": {"type": "string"},
+        "sourcePixels": {"const": true},
         "order": {"type": "integer", "minimum": 0},
         "source": {
           "type": "object", "required": ["path", "sha256", "width", "height"],

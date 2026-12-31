@@ -94,6 +94,11 @@ for (const [index, piece] of pieces.entries()) {
 
 The service checks the digest against the path in that revision. A missing or changed source gives a gap. Omit `size` for native pixels. The entire sheet passes through unchanged. A smaller rectangle shares its crop with other consumers. Optional `size: {width, height}` reduces the rectangle to those exact dimensions without padding. Neither dimension may increase. The request applies no tint, opacity, placement or compositing. A region is an on-demand operation, so it cannot be declared as a readiness requirement.
 
+When a shader uses the original channel values as data, add `sourcePixels: true` and omit `size`.
+The resulting RGBA values match the same rectangle decoded from the original with `toRGBA()`.
+This preserves the reader's treatment of embedded color profiles and 16-bit PNGs.
+The service reuses ordinary 8-bit crops when the values agree. Older services can reject this option.
+
 ## Solid ore
 
 Use `naturalPicture(prototype, state)` offline or `snapshot.getNaturalPictures(queries)` on a pinned service snapshot.
@@ -210,6 +215,84 @@ if (snapshot.getTreePictures) {
 
 A client connected to an older service receives `INCOMPATIBLE_SERVICE` for the tree request.
 Resource queries still use `getNaturalPictures`. Original and region requests keep their existing behavior.
+
+## Plants
+
+Plant rendering is experimental. It draws wind-free stills of juvenile and mature `tree-plant`,
+`yumako-tree` and `jellystem` at a local pixel origin. The same observation and source bytes
+produce the same layers offline and through a pinned service snapshot.
+
+Even a complete result can differ visibly from a Factorio screenshot. The game can sample a
+neighboring row of a trunk or canopy when it packs the same artwork into a different texture
+atlas. On growing plants, subpixel alignment can also change which pixels are averaged or
+revealed. The renderer uses a fixed local sampling grid. `complete` describes coverage of the
+requested inputs and effects. It does not certify a pixel match to a game frame.
+
+Use `plantPicture` to select the inputs for one plant and `renderPlant` to draw its color layers.
+The caller supplies an observation from the same pack as the prototype. Subtract the sample tick
+from the plant's observed maturity tick, including any change to that deadline. A positive
+`ticksUntilGrown` selects growth. Zero and negative values select mature artwork. An unknown
+deadline leaves the picture incomplete. Juveniles require the stock growth exponent of 1.
+Other exponents report `unsupported-growth` without selecting mature art.
+
+Use the tick of the frame you want to draw. For example, a deadline of 18,660 and an
+observation at tick 660 give 18,000 ticks remaining. If a capture instead represents the
+state after that update, its tick is 661 and the same plant has 17,999 ticks remaining.
+The renderer never advances the observation on its own.
+
+```js
+import {AssetLibrary} from "@solarcloud7/clusterio-asset-library";
+import {plantPicture, renderPlant} from "@solarcloud7/clusterio-asset-library/natural";
+
+const state = {
+  graphicsVariation: 1, treeStageIndex: 1, treeColorIndex: 1, treeGrayStageIndex: 0,
+  ticksUntilGrown: tickGrown - sampleTick,
+};
+const sources = await AssetLibrary.openSources(roots);
+try {
+  const picture = plantPicture(prototype, state);
+  const result = await renderPlant(picture, sources);
+  if (result.complete) {
+    for (const {part, width, height, shift, scale, rgba} of result.layers) {
+      console.log(part, width, height, shift, scale, rgba.byteLength);
+    }
+  } else console.warn(result.gaps);
+} finally {
+  await sources.close();
+}
+```
+
+Keep the whole selection, including `picture.state`. A plant's gray stage changes the leaf pixels
+before the palette tint is applied. This also affects white palettes. The renderer reads the
+selected rectangles in `picture.inputs`. The warp and opacity maps
+are data. Only the returned `layers` are drawable. Each contains fresh, row-major straight-alpha
+RGBA bytes at native resolution. Apply the supplied shift in tiles and scale once, in layer
+order. The renderer has already applied tint and growth. Shadows, normal maps and reflections
+are excluded. Early stages can have an empty canopy. A hidden canopy still requires its original
+artwork and reveal map. An observed leafless stage needs neither. Missing or fully transparent
+color sources, including juvenile soil, leave gaps. Script-driven effects with unknown state
+produce an explicit gap.
+
+For a browser or an application with its own cache, pass a function in place of `sources`.
+It receives one input including `filename` and `region` and returns the untinted cropped RGBA
+bytes as a `Uint8Array` or `Uint8ClampedArray`, or `undefined` for a missing file. An async
+function works too. Keep the original rectangles cached separately from the rendered results
+so different ages can reuse them.
+
+On a service snapshot, request plant metadata in batches. Pass each row and the same snapshot to
+the shared renderer. It fetches the pinned source regions through the existing region cache.
+
+```js
+if (snapshot.getPlantPictures) {
+  const [picture] = await snapshot.getPlantPictures([{type: "plant", name: "jellystem", state}]);
+  const result = await renderPlant(picture, snapshot);
+  if (!result.complete) console.warn(result.gaps);
+}
+```
+
+Selection checks the prototype and observations. The service also checks file identity and
+bounds. Always check the rendered result for missing or empty artwork. An older service can
+return `INCOMPATIBLE_SERVICE` for plant requests. Tree, resource and original requests are unchanged.
 
 ## Errors, missing artwork and tests
 
@@ -340,9 +423,10 @@ supported crane pose input yet. Keep `unsupported-crane-geometry` even if the
 base is visible. A primary overlay still needs the assigned recipe's primary
 color. Leave `recipeAssigned` unset when the recipe was never observed.
 
-Plants return `unsupported-growth-stage` and resources with fluid products
-return `unsupported-fluid-stage`. An animation step cannot establish growth or
-depletion. For a ghost, leave the artwork out until an isolated game capture
+`machinePicture` returns `unsupported-growth-stage` for plants and
+`unsupported-fluid-stage` for resources with fluid products. An animation step
+cannot establish growth or depletion. Use the [plant renderer](#plants) for
+observed plants. For a ghost, leave the artwork out until an isolated game capture
 verifies the treatment of shadows, working visuals, tint and blending. Do not
 recolor the built machine as a substitute.
 

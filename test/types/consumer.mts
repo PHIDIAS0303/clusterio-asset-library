@@ -243,7 +243,8 @@ export async function besidePipe(prototype: Record<string, unknown>, state: Conn
   return {png, scene: parts.sort(drawingOrder), source: layers[0].source.path};
 }
 
-import {naturalPicture, treePicture, type NaturalState, type NaturalGapReason, type TreeState,
+import {naturalPicture, plantPicture, renderPlant, treePicture, type PlantState, type RenderedPlant,
+  type NaturalState, type NaturalGapReason, type TreeState,
   type TreeGapReason} from "@solarcloud7/clusterio-asset-library/natural";
 export async function deposit(prototype: Record<string, unknown>, state: NaturalState) {
   const picture = naturalPicture(prototype, state);
@@ -264,6 +265,31 @@ export async function deposit(prototype: Record<string, unknown>, state: Natural
   const {region, source, randomizeVisualPosition} = answer.layers[0];
   const pieces = await snapshot.batch([{kind: "region", path: source.path, sha256: source.sha256, region}]);
   return {pieces, randomizeVisualPosition};
+}
+
+export async function plantLayers(snapshot: import("@solarcloud7/clusterio-asset-library").ServiceSnapshot,
+  sources: import("@solarcloud7/clusterio-asset-library").AssetSources, prototype: Record<string, unknown>, state: PlantState) {
+  const selection = plantPicture(prototype, state);
+  const local: RenderedPlant = await renderPlant(selection, sources);
+  const browser = await renderPlant(selection, input => new Uint8Array(input.region.width * input.region.height * 4));
+  // @ts-expect-error No world clock or placement in a plant observation.
+  plantPicture(prototype, {tick: 50, x: 1});
+  if (!snapshot.getPlantPictures) return local;
+  const [result] = await snapshot.getPlantPictures([{type: "plant", name: "sprout", state}]);
+  const [part] = result.inputs;
+  if (part) {
+    const [values] = await snapshot.batch([{kind: "region", path: part.source.path, sha256: part.source.sha256,
+      region: part.region, sourcePixels: true}]);
+    const sourcePixels: true | undefined = values.layers[0]?.sourcePixels;
+    if (!sourcePixels) throw new Error("Missing source channels");
+  }
+  const remote = await renderPlant(result, snapshot);
+  // @ts-expect-error A revision-bound answer needs the corresponding service snapshot.
+  await renderPlant(result, sources);
+  // @ts-expect-error Plant data maps are not images for direct placement.
+  result.inputs[0].image.toPNG();
+  const pixels: Uint8Array = remote.layers[0].rgba;
+  return {local, browser, remote, pixels};
 }
 
 export async function pinnedTree(snapshot: import("@solarcloud7/clusterio-asset-library").ServiceSnapshot, state: TreeState) {

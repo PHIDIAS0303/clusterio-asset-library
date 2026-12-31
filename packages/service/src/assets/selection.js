@@ -30,6 +30,7 @@ export function validateBatch(queries) {
 export function validateQuery(query, family = false) {
   const regionRequest = !family && query?.kind === "region";
   accept(query && (regionRequest || ["icon", "sprite", "original"].includes(query.kind)), "Invalid asset kind");
+  accept(regionRequest || query.sourcePixels === undefined, "Source pixels require a region");
   accept(query.capped === undefined || query.kind === "icon" && typeof query.capped === "boolean", "Invalid icon size limit");
   accept(query.native === undefined || query.kind === "icon" && query.native === true && !query.capped, "Invalid native icon request");
   if (query.kind === "original" || regionRequest) {
@@ -37,8 +38,10 @@ export function validateQuery(query, family = false) {
     try { texturePath(query.path); } catch (error) { throw new Refusal(error.message); }
     if (regionRequest) {
       const {region, size} = query;
-      accept(isDigest(query.sha256) && Object.keys(query).every(k => ["kind", "path", "sha256", "region", "size"].includes(k)),
+      accept(isDigest(query.sha256) && Object.keys(query).every(k => ["kind", "path", "sha256", "region", "size", "sourcePixels"].includes(k)),
         "Expected a pinned original and a region");
+      accept(query.sourcePixels === undefined || (query.sourcePixels === true && size === undefined),
+        "Source pixels require a native region");
       accept(region && Object.keys(region).length === 4 &&
         [region.left, region.top, region.width, region.height].every(Number.isSafeInteger) &&
         region.left >= 0 && region.top >= 0 && region.width > 0 && region.height > 0, "Invalid region");
@@ -152,7 +155,8 @@ export function planAsset(pack, query, match) {
       const entry = sourceFile(pack, query.path);
       check(entry.sha256 === query.sha256, "Original identity mismatch");
       checkRegion(entry, query.region);
-      layers.push({role: kind, order, path: query.path, entry, region: query.region, target: query.size, tint: [1, 1, 1, 1]});
+      layers.push({role: kind, order, path: query.path, entry, region: query.region, target: query.size, tint: [1, 1, 1, 1],
+        ...(query.sourcePixels && {sourcePixels: true})});
     } else if (kind === "original") {
       const entry = sourceFile(pack, query.path);
       add("original", query.path, {region: {left: 0, top: 0, ...entry.png}});
