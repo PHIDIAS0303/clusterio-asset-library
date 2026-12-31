@@ -180,6 +180,120 @@ test("pumps and valves have a body for each direction, and name the fluid they l
   assert.deepEqual(draw(window, "open").gaps.map(({path}) => path), ["pictures.window_background", "pictures.gas_flow"]);
 });
 
+test("only an observed dry and idle pump leaves out the fluid animation", () => {
+  const pump = {type: "pump", animations: each("body"), glass_pictures: each("glass"), fluid_animation: each("fluid"),
+    wagon_connection_graphics: art("wagon"), fluid_box: tank.fluid_box};
+  const state = {active: false, fluidEmpty: true};
+  for (const [i, side] of sides.entries()) {
+    const picture = draw(pump, ["connected", "open"], {...state, direction: i * 4});
+    assert.deepEqual(picture.gaps, []);
+    assert.deepEqual(files(picture).filter(name => !name.startsWith("cover-")), ["body-" + side, "glass-" + side]);
+    assert.deepEqual(picture.layers.filter(l => l.connection).map(l => l.connection), [at(1)]);
+    assert.ok(picture.excluded.some(e => e.path === "fluid_animation" && e.reason === "fluid"));
+    assert.deepEqual(unmentioned(pump, picture), []);
+  }
+  const gap = [{path: "fluid_animation", reason: "unsupported-fluid"}];
+  for (const change of [{active: true}, {active: undefined}, {fluidEmpty: false}, {fluidEmpty: undefined}]) {
+    assert.deepEqual(draw(pump, "open", {...state, ...change}).gaps, gap);
+  }
+  assert.deepEqual(draw({...pump, type: "valve"}, "open", state).gaps, gap);
+  assert.deepEqual(machinePicture(pump, {...state, connections: {}}).gaps,
+    [0, 1].map(i => ({path: at(i), reason: "unknown-connection"})));
+});
+
+test("an idle pump can repeat a native row and column without borrowing a pixel from another frame", () => {
+  const make = (x, y) => ({type: "pump", fluid_animation: art("fluid"),
+    animations: art("body", {frame_count: 2, size: 8, scale: 0.5, shift: [(x + 4) / 64, (y + 4) / 64]})});
+  const dry = {active: false, fluidEmpty: true, frame: 1, connections: {}};
+  const pump = make(-4.5, 35.3);
+  const {layers, gaps, bounds} = machinePicture(pump, dry);
+  assert.deepEqual(gaps, []);
+  assert.deepEqual(layers.map(({x, y, width, height, region: r}) => [x, y, width, height, r.left, r.top]), [
+    [-5, 35, 3, 3, 8, 0], [-2, 35, 6, 3, 10, 0], [-5, 38, 3, 6, 8, 2], [-2, 38, 6, 6, 10, 2],
+  ]);
+  assert.deepEqual([bounds.width, bounds.height], [9, 9]);
+  for (const {path, region, x, y, width, height, shift, scale, frames} of layers) {
+    assert.deepEqual([path, frames, scale, region.width, region.height], ["animations", 2, 0.5, width, height]);
+    assert.deepEqual(shift, [(x + width / 2) / 64, (y + height / 2) / 64]);
+  }
+  for (const [x, left] of [[-10.5, -11], [0.5, 1], [0, 0], [-101, -101], [89, 89]]) {
+    const picture = machinePicture(make(x, 0), dry);
+    assert.deepEqual(picture.gaps, []);
+    assert.deepEqual(picture.layers.map(l => [l.x, l.width]), [[left, 8]]);
+  }
+  for (const x of [-4.321, 0.1, -102, 90, -205.5, 204.5]) {
+    const picture = machinePicture(make(x, 0), dry);
+    assert.deepEqual(picture.gaps, [{path: "animations", reason: "unsupported-layout"}]);
+  }
+  for (const other of [{pixelsPerTile: 32}, {fluidEmpty: undefined}, {active: true}]) {
+    assert.equal(machinePicture(pump, {...dry, ...other}).layers.length, 1);
+  }
+});
+
+test("native pump sampling follows the fractional origin on both axes", () => {
+  // The measured repeat coordinates for fractional origins 0.25, 0.275, ... 0.75.
+  const repeats = [48, 43, 38, 33, 28, 23, 18, 13, 8, 3, -2, -7, -12, -17, -22, -27, -32, -37, -42, -47, -52];
+  for (const [i, repeat] of repeats.entries()) {
+    const offset = (repeat + (i + 10) / 40) / 64;
+    const body = art("body", {scale: 0.5, shift: [offset, offset]});
+    const pump = {type: "pump", fluid_animation: art("liquid"), animations: body};
+    const {layers, gaps} = machinePicture(pump, {active: false, fluidEmpty: true, connections: {}});
+    assert.deepEqual(gaps, []);
+    assert.deepEqual(layers.map(({x, y, region}) => [x, y, region.left, region.top]), [
+      [repeat - 16, repeat - 16, 0, 0], [repeat, repeat - 16, 15, 0],
+      [repeat - 16, repeat, 0, 15], [repeat, repeat, 15, 15],
+    ]);
+  }
+});
+
+test("a zero window on a dry tank accepts only the one-pixel core placeholder", () => {
+  const empty = {filename: "__core__/graphics/empty.png", priority: "extra-high", width: 1, height: 1};
+  const make = (sprite = empty, corners = [[0, 0], [0, 0]]) => ({...tank, window_bounding_box: corners,
+    pictures: {...tank.pictures, window_background: sprite, gas_flow: art("gas")}});
+  const dry = {fluidEmpty: true}, path = "pictures.window_background";
+  const pic = draw(make(), "open", dry);
+  assert.deepEqual(pic.gaps, []);
+  assert.deepEqual(files(pic), ["cover-north", "tank", "cover-east"]);
+  assert.ok(pic.excluded.some(e => e.path === path && e.reason === "ignored"));
+  assert.deepEqual(unmentioned(make(), pic), []);
+  for (const change of [{filename: "empty.png"}, {width: 2}, {height: 0}, {layers: [art("real")]}, {x: 2}, {size: 4}]) {
+    assert.deepEqual(draw(make({...empty, ...change}), "open", dry).gaps, [{path, reason: "invalid-geometry"}]);
+  }
+  for (const box of [[[0, 1], [0, 1]], [[0, 0], [1, 0]], [[0, 0], [0, 0], [0, 0]]]) {
+    assert.deepEqual(draw(make(empty, box), "open", dry).gaps, [{path, reason: "invalid-geometry"}]);
+  }
+  for (const fluidEmpty of [false, undefined]) {
+    assert.deepEqual(draw(make(), "open", {fluidEmpty}).gaps,
+      [path, "pictures.gas_flow"].map(path => ({path, reason: "unsupported-fluid"})));
+  }
+});
+
+test("an observed unpaired tank link has no surface position or cover", () => {
+  const port = {connection_type: "linked", linked_connection_id: 0, connection_category: "ducts"};
+  const make = (link = port, extra = {}) => ({...tank, fluid_box: {...extra, pipe_connections: [
+    {position: [0, -0.5], direction: 0}, link]}});
+  const picture = (state, fluidEmpty, prototype = make()) => machinePicture(prototype, {fluidEmpty,
+    connections: {[at(0)]: "open", ...state && {[at(1)]: state}}});
+  const dry = picture("open", true);
+  assert.deepEqual(dry.gaps, []);
+  assert.deepEqual(files(dry), ["tank"]);
+  assert.deepEqual(dry.connections, [{path: at(0), type: "normal", side: "north", position: [0, -0.5], target: [0, -1.5], state: "open"}]);
+  assert.deepEqual(picture(undefined, true).gaps, [{path: at(1), reason: "unknown-connection"}]);
+  for (const state of ["connected", "unused"]) {
+    assert.deepEqual(picture(state, true).gaps, [{path: at(1), reason: "unsupported-connection"}]);
+  }
+  for (const fluidEmpty of [false, undefined]) {
+    assert.deepEqual(picture("open", fluidEmpty).gaps, [{path: at(1), reason: "unsupported-fluid"}]);
+  }
+  for (const change of [{linked_connection_id: -1}, {linked_connection_id: undefined}, {position: [1, 0]},
+    {direction: 4}, {enable_working_visualisations: ["one"]}]) {
+    assert.ok(picture("open", true, make({...port, ...change})).gaps.some(g => g.reason === "unsupported-connection"));
+  }
+  for (const extra of [{pipe_covers: covers}, {pipe_picture: each("pipe")}, {enable_working_visualisations: ["one"]}]) {
+    assert.ok(picture("open", true, make(port, extra)).gaps.some(g => g.reason === "unsupported-connection"));
+  }
+});
+
 test("an observed empty tank places its window behind the body in either orientation", () => {
   const pictures = {...tank.pictures, window_background: art("glass", {scale: 0.5, shift: [-0.25, 0]}),
     fluid_background: art("liquid"), flow_sprite: art("flow"), gas_flow: art("gas")};

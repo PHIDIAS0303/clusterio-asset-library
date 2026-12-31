@@ -129,11 +129,16 @@ export function machinePicture(prototype, options = {}) {
     }
     // A parked part keeps its frame, whatever `frame` the application asks for.
     const frames = context.frame === undefined ? source.frames : 1;
-    layers.push({path, role, ...source, frames, animationSpeed, scale, shift, x, y, width, height,
+    const layer = {path, role, ...source, frames, animationSpeed, scale, shift, x, y, width, height,
       renderLayer: context.renderLayer, secondaryDrawOrder: context.order, blend, ...(asked ? {depth: 0} : {}),
       ...(context.connection ? {connection: context.connection} : {}),
       tint, tintAsOverlay: !!sprite.tint_as_overlay, runtimeTint: !!sprite.apply_runtime_tint,
-      ...chosen});
+      ...chosen};
+    if (context.nativeRegions && role === "body" && pixelsPerTile === 64 && scale === 0.5) {
+      const parts = context.nativeRegions(layer);
+      if (!parts) return gap(path, "unsupported-layout");
+      layers.push(...parts);
+    } else layers.push(layer);
   }
 
   function visit(node, path, context = base) {

@@ -99,7 +99,10 @@ import {drawingOrder} from "@solarcloud7/clusterio-asset-library/machines";
 
 const [tank] = await snapshot.getMachines([{type: "storage-tank", name: "storage-tank", options: {direction: 0, connections: {}}}]);
 const connections = Object.fromEntries(tank.connections.map(({path, target: [dx, dy]}) => [path, pipeAt(x + dx, y + dy) ? "connected" : "open"]));
-const [picture] = await snapshot.getMachines([{type: tank.type, name: tank.name, options: {direction: 0, connections}}]);
+// The caller supplies the observation. Keep fluidEmpty undefined until the contents are known.
+const fluidEmpty = observedAmount === undefined ? undefined : observedAmount === 0;
+const [picture] = await snapshot.getMachines([{type: tank.type, name: tank.name, options: {direction: 0, connections, fluidEmpty}}]);
+if (picture.gaps.length) throw new Error("Unverified tank state");
 
 for (const layer of picture.layers) parts.push({x, y, layer});
 // The layers of a pipe have no render layer of their own. The game draws them in `object`.
@@ -111,6 +114,8 @@ for (const {x, y, layer: {image, region, scale, shift, tint, blend}} of parts.so
 ```
 
 - `getMachines` answers like [`machinePicture`](../../packages/asset-library/README.md#pipe-connections), with the original sheet of each layer. Both run the same rule. An offline build can call `machinePicture` with the prototype instead. One call takes any number of machines.
+- Observe an empty pump or tank before passing `fluidEmpty: true`. Also pass `active: false` for an idle pump. Keep these observations in the key and reject incomplete pictures. At native resolution a pump can have several ordered regions on the same path. Preserve all of them.
+- The surface list omits linked ports. A plain tank link reports its path in an `unknown-connection` gap. Supply `"open"` only when the link itself was observed unpaired. A missing neighbor on the surface cannot establish that.
 - To build a table once for each pack, ask for every direction with all connections `connected`, all `open` and all `unused`. Each layer of a pipe end or cover names its `connection`, so a page can pick it for each connection.
 - Ask for these machines in their exact state instead, because one connection changes other parts of them. With `fluid_boxes_off_when_no_fluid_recipe`, covers depend on the other connections. With `enable_working_visualisations` in a fluid box, such as in a foundry or a thruster, connections switch on parts that name no `connection`.
 - One order serves the whole map: [render layer, y, x and secondary order](../../packages/asset-library/README.md#draw-several-entities). The library's guide also says [what is certain about it](../../packages/asset-library/README.md#what-is-certain-about-connections-and-the-order). A renderer that sorts by one number can use the place of each part in the sorted list.
