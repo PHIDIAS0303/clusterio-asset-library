@@ -42,6 +42,7 @@ const files = [
   "natural/index.d.ts",
   "natural/index.js",
   "natural/plant-pixels.js",
+  "natural/plant-time.js",
   "natural/plants.js",
   "natural/sheet.js",
   "natural/trees.js",

@@ -1,3 +1,5 @@
+import {elapsedGrowth} from "./plant-time.js";
+
 // Work in normalized coordinates of the selected cell. A warp reaching its
 // boundary must never borrow pixels from the next variation on the sheet.
 const clamp = v => Math.min(1, Math.max(0, v));
@@ -73,17 +75,19 @@ function texture(data, box, kind = "mask") {
           const c = a + dy, d = b + dy;
           const dest = (y * (w + 1) + x) * 4;
           for (let k = 0; k < 4; k++) {
-            out[dest + k] = premultiply && k < 3 ?
+            const average = premultiply && k < 3 ?
               mean(Math.floor(src[a + k] * src[a + 3] / 255), Math.floor(src[b + k] * src[b + 3] / 255),
                 Math.floor(src[c + k] * src[c + 3] / 255), Math.floor(src[d + k] * src[d + 3] / 255)) :
               mean(src[a + k], src[b + k], src[c + k], src[d + k]);
+            // Quarter-size warp ramps round half up. At the preceding
+            // level the clamped byte conversion rounds ties to even.
+            out[dest + k] = warp && levels.length === 2 ? Math.round(average) : average;
           }
         }
       }
       // The next filter uses the average before the new block encoding.
-      // In a standalone cell the four-texel border reduces to two, then one.
       previous = out;
-      levels.push(warp ? warpBlocks(out, w + 1, h + 1, 4 >> levels.length) : out);
+      levels.push(warp ? warpBlocks(new Uint8Array(out), w + 1, h + 1) : out);
       start = 0;
       stride = w + 1;
       width = w;
@@ -95,46 +99,61 @@ function texture(data, box, kind = "mask") {
 
 // A warp stores each channel separately in 4 × 4 blocks. Ramps with
 // fixed endpoints give these eight interpolation weights in 256ths.
-// The reveal masks and the color sheets do not use this encoding.
+// Work in place on private padded bytes. The reveal masks and the
+// color sheets do not use this encoding.
 const weights = [0, 38, 74, 111, 147, 184, 220, 256];
 
-function warpBlocks(data, width, height, offset = 0) {
-  const out = new Uint8Array(data);
-  for (let y = -offset; y < height; y += 4) {
+function warpBlocks(data, width, height) {
+  for (let y = 0; y < height; y += 4) {
     const endY = Math.min(y + 4, height);
-    for (let x = -offset; x < width; x += 4) {
+    for (let x = 0; x < width; x += 4) {
       const endX = Math.min(x + 4, width);
       for (let channel = 0; channel < 2; channel++) {
         let min = 255, max = 0;
-        for (let row = Math.max(y, 0); row < endY; row++) for (let col = Math.max(x, 0); col < endX; col++) {
+        for (let row = y; row < endY; row++) for (let col = x; col < endX; col++) {
           const value = data[4 * (width * row + col) + channel];
           min = Math.min(min, value);
           max = Math.max(max, value);
         }
         const range = max - min;
         if (range <= 7) continue;
-        for (let row = Math.max(y, 0); row < endY; row++) for (let col = Math.max(x, 0); col < endX; col++) {
+        for (let row = y; row < endY; row++) for (let col = x; col < endX; col++) {
           const i = 4 * (width * row + col) + channel;
           const index = Math.round((7 * (data[i] - min) + 2) / range);
-          out[i] = min + Math.floor(range * weights[index] / 256);
+          data[i] = min + Math.floor(range * weights[index] / 256);
         }
       }
     }
   }
-  return out;
+  return data;
 }
 
-// The warp covers the whole variation. A clamped UV of one may reach
-// past the trimmed color box, but never past this variation's own edge.
+// With a local origin this border becomes two texels, then one. A
+// different texture-atlas origin can shift the quarter-level block grid.
+const border = 4;
+
 function warpTexture(data, {stride, rows}) {
-  return texture(data, {left: 0, top: 0, width: stride, height: rows, stride}, "warp");
+  // Extend the edge before encoding. A block along the border has
+  // different extrema than the block containing the last interior texel.
+  const width = stride + 2 * border, height = rows + 2 * border;
+  const padded = new Uint8Array(width * height * 4), words = new Uint32Array(padded.buffer);
+  for (let row = 0; row < height; row++) {
+    const i = Math.max(0, Math.min(row - border, rows - 1)) * stride * 4;
+    const left = row * width + border, right = left + stride;
+    padded.set(data.subarray(i, i + stride * 4), left * 4);
+    words.fill(words[left], left - border, left);
+    words.fill(words[right - 1], right, right + border);
+  }
+  return texture(padded, {left: 0, top: 0, width, height, stride: width}, "warp");
 }
 
-function warpTexel({left, top, width, height, stride, rows}, u, v, level) {
-  const step = 1 << level, edge = level ? 1 : 0;
-  const w = Math.ceil(stride / step) + edge, h = Math.ceil(rows / step) + edge;
-  const x = Math.min(w - 1, Math.floor((left + clamp(u) * width) / step));
-  const y = Math.min(h - 1, Math.floor((top + clamp(v) * height) / step));
+function warpTexel({left, top, width, height, stride}, u, v, level) {
+  // A clamped UV of one can reach past the trimmed color box, but
+  // never into another variation.
+  const step = 1 << level;
+  const w = Math.ceil((stride + 2 * border) / step) + (level ? 1 : 0);
+  const x = Math.floor((border + left + clamp(u) * width) / step);
+  const y = Math.floor((border + top + clamp(v) * height) / step);
   return 4 * (y * w + x);
 }
 
@@ -201,17 +220,6 @@ function plain(input, source, opacity, gray = 0) {
   return result;
 }
 
-// Isolated soil and opacity ramps share a slightly nonlinear clock. The
-// residual repeats at half amplitude when age halves. Fit the fractional
-// error (in millionths) on the normalized interval from half to full age.
-function fadeTime(time) {
-  if (time === 1) return 1;
-  const span = 2 ** Math.ceil(Math.log2(1 - time));
-  const x = 3 - 4 * (1 - time) / span;
-  const bias = 5 + x * (-146 + x * (389 + x * (327 - x * (398 + 180 * x))));
-  return clamp(time + span * bias / 1e6);
-}
-
 function axis(size, extent, offset, scale, phase = 0) {
   if (size * extent <= 1) return {length: 1, start: 0.5, step: size, parity: 0};
   // Centered neutral ramps give the same 0.01 native-pixel inset at
@@ -227,7 +235,6 @@ function axis(size, extent, offset, scale, phase = 0) {
 function deformation({inputs, growth}, pixels, phase) {
   const {growthTicks, ticksUntilGrown} = growth;
   if (ticksUntilGrown <= 0) return;
-  const time = ticksUntilGrown / growthTicks;
   // Subtract the integer ticks before division. Subtracting fractions can
   // put an exact half-pixel on the wrong side of the coverage boundary.
   const extent = clamp((growthTicks - ticksUntilGrown + growthTicks / 10) / growthTicks);
@@ -244,16 +251,18 @@ function deformation({inputs, growth}, pixels, phase) {
   }
   // Effective exponents estimated from independent coordinate ramps.
   // Opposite red and green translations isolate the stem from the bend.
-  const fade = fadeTime(time);
-  const reveal = Math.round(fade * 65535) / 65535;
+  const age = elapsedGrowth(growthTicks - ticksUntilGrown, growthTicks);
+  // The stored fraction is elapsed growth. Subtract the single-precision
+  // value from one only after unpacking it from 16 bits. This affects
+  // partially revealed colors whose byte value lands close to a tie.
+  const reveal = 1 - f(Math.round(age * 65535) / 65535);
   const linear = 2 * Math.pow(reveal, 2.546875);
   return {
     extent, phase, stemBox, trunk, first, warp, linear,
     horizontal: initial(linear),
     curve: initial(Math.pow(reveal, 4.06186)),
-    // A 16-bit threshold compared to a red byte. 65535 / 255 = 257.
-    threshold: reveal * 255,
-    moundOpacity: Math.floor(clamp(2 * fade) * 255) / 255,
+    threshold: reveal,
+    moundOpacity: Math.floor(clamp(2 * (1 - age)) * 255) / 255,
   };
 }
 
@@ -318,7 +327,8 @@ function growing(input, pixels, transform, gray) {
         // alpha. Surviving pixels can therefore fade below the cutoff.
         const alphaByte = color[src + 3];
         if (alphaByte < 26) continue;
-        const opacity = clamp(1 + (mask[coverage] - threshold) * 100 / alphaByte);
+        const alphaLoss = f(f(threshold - unit[mask[coverage]]) * 100);
+        const opacity = clamp(f(f(unit[alphaByte] - alphaLoss) / unit[alphaByte]));
         if (opacity) pixel(target.rgba, (row * target.width + col) * 4, color, src, tint, opacity, last > 0, gray);
       }
     }

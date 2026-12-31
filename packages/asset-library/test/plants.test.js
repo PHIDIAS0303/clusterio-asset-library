@@ -107,6 +107,21 @@ test("mound fade uses the fraction remaining across both growth durations", asyn
   }
 });
 
+test("soil opacity and the 16-bit reveal use the same clock with separate quantization", async () => {
+  const p = {...plant(), growth_ticks: 36000};
+  for (const [ticks, expected] of [[8468, 119], [8470, 120], [15456, 218], [15457, 219]]) {
+    const picture = plantPicture(p, age(ticks));
+    const [mound] = (await renderPlant(picture, () => Uint8Array.of(255, 255, 255, 255))).layers;
+    assert.equal(mound.rgba[3], expected, "remaining ticks " + ticks);
+  }
+  for (const [ticks, red, expected] of [[1800, 12, 177], [360, 2, 200]]) {
+    const picture = plantPicture(p, age(ticks));
+    const {layers} = await renderPlant(picture, ({part}) =>
+      Uint8Array.of(part.endsWith("_alpha") ? red : 255, 0, 0, 255));
+    assert.deepEqual(layers.slice(1).map(l => l.rgba[3]), [expected, expected]);
+  }
+});
+
 test("maturity and later use the same tinted, straight-alpha pixels even without growth assets", async () => {
   const p = plant(), bytes = plantPixels();
   delete p.growth_variations;
@@ -362,6 +377,20 @@ test("the source cutoff precedes an absolute alpha loss on both juvenile color p
   }
 });
 
+test("elapsed growth is unpacked before rounding a partially revealed color", async () => {
+  const picture = plantPicture(plant(), age(10));
+  // Both premultiplied values land just below a half-byte. Rounding
+  // the remaining time directly would round both channels up.
+  for (const [red, alpha, visible, front] of [[51, 66, 13, 2], [79, 252, 199, 61]]) {
+    const {layers} = await renderPlant(picture, ({part}) => part.endsWith("_alpha") ?
+      Uint8Array.of(25, 0, 0, 255) : Uint8Array.of(red, 0, 0, alpha));
+    for (const {rgba} of layers.slice(1)) {
+      assert.equal(rgba[3], visible);
+      assert.equal(Math.floor(rgba[0] * visible / 255), front);
+    }
+  }
+});
+
 test("minification averages two or four source texels per axis and never colors pixels from transparent RGB", async () => {
   const p = gradientPlant(80);
   const read = ({part, region: {width, height}}) => {
@@ -409,28 +438,33 @@ test("a warp uses independent four-pixel blocks at native and reduced resolution
     if (y % 4 === 0 && x % 4 === 3) value = min + range;
     return [value, 128, 0];
   });
-  const before = warp.slice();
-  const read = ({part, region: {width, height}}) => {
+  const paired = warp.slice();
+  for (let i = 0; i < paired.length; i += 4) paired[i + 1] = 255 - paired[i];
+  const read = map => ({part, region: {width, height}}) => {
     if (part === "trunk") return plantCell(width, height);
-    if (part === "trunk_warp") return warp;
+    if (part === "trunk_warp") return map;
     if (part === "growth_warp") return plantCell(width, height, () => [128, 0, 0]);
     return new Uint8Array(width * height * 4).fill(255);
   };
   // The opaque color ramp encodes source X and Y, with the high bits
-  // in blue. Cover interior thresholds, a carry, and both mip alignments.
-  for (const [ticks, points] of [
-    [50, [[85, 62, 134, 103, 32], [181, 129, 49, 215, 96], [166, 153, 41, 255, 96],
+  // in blue. Cover thresholds, a carry, the padded edges and all three levels.
+  for (const [ticks, map, points] of [
+    [50, warp, [[85, 62, 134, 103, 32], [181, 129, 49, 215, 96], [166, 153, 41, 255, 96],
       [71, 202, 155, 81, 48], [157, 258, 218, 174, 48], [300, 326, 47, 31, 192]]],
-    [70, [[85, 62, 234, 154, 32], [100, 119, 50, 41, 112], [162, 183, 162, 202, 112],
-      [244, 199, 127, 241, 176], [71, 202, 126, 250, 48]]],
+    [70, warp, [[85, 62, 234, 154, 32], [100, 119, 50, 41, 112], [162, 183, 162, 202, 112],
+      [244, 199, 127, 241, 176], [71, 202, 126, 250, 48],
+      [255, 197, 58, 238, 176], [59, 223, 45, 45, 64]]],
+    [90, paired, [[32, 8, 178, 54, 32], [106, 20, 65, 138, 160], [45, 44, 242, 234, 32],
+      [105, 46, 85, 33, 176], [36, 56, 65, 178, 32]]],
   ]) {
+    const before = map.slice();
     const picture = plantPicture(p, {...age(ticks), treeStageIndex: 2});
-    const [, stem] = (await renderPlant(picture, read)).layers;
+    const [, stem] = (await renderPlant(picture, read(map))).layers;
     for (const [x, y, r, g, b] of points) {
       const i = 4 * (stem.width * y + x);
       assert.deepEqual([...stem.rgba.subarray(i, i + 4)], [r, g, b, 255], [ticks, x, y].join(","));
     }
-    assert.deepEqual(warp, before, "rendering must not re-encode cached input pixels in place");
+    assert.deepEqual(map, before, "rendering must not re-encode cached input pixels in place");
   }
 });
 
@@ -490,7 +524,7 @@ test("the initial green bend preserves the outer texel on a saturated axis durin
   // Native samples of a coordinate ramp. Red encodes the column, green
   // the row and blue distinguishes the 256-texel bands of the source.
   for (const [x, y, r, g, b] of [
-    [70, 90, 166, 69, 32], [85, 115, 230, 174, 32], [163, 161, 50, 114, 176],
+    [70, 90, 166, 69, 32], [85, 115, 230, 174, 32], [125, 100, 142, 110, 96], [163, 161, 50, 114, 176],
     [0, 100, 2, 110, 32], [220, 100, 127, 110, 160], [80, 217, 206, 47, 64], [220, 217, 127, 47, 192],
   ]) {
     const i = 4 * (y * stem.width + x);
