@@ -10,10 +10,15 @@ const env = process.env;
 const git = (...args) => execFileSync("git", args, {encoding: "utf8"}).trim();
 
 export function checkPromotionContext(context, tag) {
-  releaseTag(tag);
+  const {channel} = releaseTag(tag);
   assert.equal(context.GITHUB_REPOSITORY, repo);
-  assert.equal(context.GITHUB_EVENT_NAME, "workflow_dispatch");
   assert.equal(context.GITHUB_REF, "refs/heads/main");
+  if (channel === "canary") {
+    assert.ok(context.GITHUB_EVENT_NAME === "push" || context.GITHUB_EVENT_NAME === "workflow_dispatch",
+      "Canary publish requires push or workflow_dispatch on main");
+  } else {
+    assert.equal(context.GITHUB_EVENT_NAME, "workflow_dispatch");
+  }
   return tag;
 }
 
@@ -42,7 +47,7 @@ export function checkCandidate(tag, context, readGit) {
 function newer(candidate, current, channel) {
   if (current === undefined) return true;
   assert.equal(releaseTag("v" + current).channel, channel);
-  const numbers = version => version.split(/\.|-(?:alpha|beta|rc)\./).map(BigInt);
+  const numbers = version => version.split(/\.|-(?:alpha|beta|canary|rc)\./).map(BigInt);
   const old = numbers(current);
   const delta = numbers(candidate).map((n, i) => n - old[i]).find(n => n !== 0n);
   return delta > 0n;

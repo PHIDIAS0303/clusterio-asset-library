@@ -1,6 +1,6 @@
 # Release Clusterio Asset Library
 
-Use [Publish Clusterio Asset Library](../.github/workflows/publish.yml) on `main` to promote a tested candidate to npm. Only `@solarcloud7/clusterio-asset-library` is public. The workspace root, service and Clusterio plugin stay private. Pushing a tag never starts this workflow.
+Use [Publish Clusterio Asset Library](../.github/workflows/publish.yml) on `main`. Only `@solarcloud7/clusterio-asset-library` is public. The workspace root, service and Clusterio plugin stay private. Every green push to `main` automatically publishes a prerelease build (`<nextPatch>-canary.<run>`) under npm `@canary` with zero git tags or GitHub Releases. Pushing a tag never starts this workflow; `@beta` and `@latest` strictly require `workflow_dispatch` plus both approvals.
 
 ## Before the first promotion
 
