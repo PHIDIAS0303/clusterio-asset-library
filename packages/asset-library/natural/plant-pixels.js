@@ -146,14 +146,15 @@ function plain(input, source, opacity, gray = 0) {
   return result;
 }
 
-// Isolated mounds fade over the second half of growth. Their measured
-// thresholds deviate from a linear ramp by less than 0.07 of an alpha byte.
-// Fit that residual in millionths of the full lifetime, on [-1, 1]. Apply
-// the correction before byte truncation, only to the mound.
-function moundOpacity(time) {
-  const x = Math.min(1, 4 * time - 1);
+// Isolated soil and opacity ramps share a slightly nonlinear clock. The
+// residual repeats at half amplitude when age halves. Fit the fractional
+// error (in millionths) on the normalized interval from half to full age.
+function fadeTime(time) {
+  if (time === 1) return 1;
+  const span = 2 ** Math.ceil(Math.log2(1 - time));
+  const x = 3 - 4 * (1 - time) / span;
   const bias = 5 + x * (-146 + x * (389 + x * (327 - x * (398 + 180 * x))));
-  return Math.floor(clamp(2 * (time + bias / 1e6)) * 255) / 255;
+  return clamp(time + span * bias / 1e6);
 }
 
 function axis(size, extent, offset, scale, phase = 0) {
@@ -168,7 +169,35 @@ function axis(size, extent, offset, scale, phase = 0) {
   return {length, start: 0.5 + first - origin, step: 1 / extent, parity: first & 1};
 }
 
-function growing(input, pixels, stemBox, trunk, time, extent, phase, gray) {
+function deformation({inputs, growth}, pixels, phase) {
+  const {growthTicks, ticksUntilGrown} = growth;
+  if (ticksUntilGrown <= 0) return;
+  const time = ticksUntilGrown / growthTicks;
+  // Subtract the integer ticks before division. Subtracting fractions can
+  // put an exact half-pixel on the wrong side of the coverage boundary.
+  const extent = clamp((growthTicks - ticksUntilGrown + growthTicks / 10) / growthTicks);
+  let stemBox, trunk;
+  if (pixels.has("trunk") && pixels.has("trunk_warp")) {
+    const {width, height} = inputs.find(i => i.part === "trunk").region;
+    stemBox = bounds(pixels.get("trunk"), width, height);
+    if (stemBox) trunk = texture(pixels.get("trunk_warp"), stemBox);
+  }
+  // Effective exponents estimated from independent coordinate ramps.
+  // Opposite red and green translations isolate the stem from the bend.
+  const linear = 2 * Math.pow(time, 2.54663);
+  const fade = fadeTime(time);
+  return {
+    extent, phase, stemBox, trunk, linear,
+    horizontal: initial(linear),
+    curve: initial(Math.pow(time, 4.06065)),
+    // A 16-bit threshold compared to a red byte. 65535 / 255 = 257.
+    threshold: Math.round(fade * 65535) / 257,
+    moundOpacity: Math.floor(clamp(2 * fade) * 255) / 255,
+  };
+}
+
+function growing(input, pixels, transform, gray) {
+  const {extent, phase, stemBox, trunk, linear, horizontal, curve, threshold} = transform;
   const {part, region, shift, scale, tint} = input;
   const leaves = part === "leaves", maskPart = leaves ? "harvest_alpha" : "trunk_alpha";
   if (!trunk || !pixels.has("growth_warp") || !pixels.has(maskPart) || (leaves && !pixels.has("harvest_warp"))) return;
@@ -180,10 +209,6 @@ function growing(input, pixels, stemBox, trunk, time, extent, phase, gray) {
   const ax = axis(region.width, extent, shift[0], scale, phase?.[0]);
   const ay = axis(region.height, extent, shift[1], scale, phase?.[1]);
   const target = layer(input, extent, ax.length, ay.length);
-  // Effective exponents estimated from independent coordinate ramps.
-  // Opposite red and green translations isolate the stem from the bend.
-  const linear = 2 * Math.pow(time, 2.54663);
-  const horizontal = initial(linear), curve = initial(Math.pow(time, 4.06065));
   const first = extent <= 0.25 ? 2 : extent <= 0.5 ? 1 : 0;
   const warp = growth(first);
   const u = new Float64Array(4), v = new Float64Array(4), dx = new Float64Array(4), dy = new Float64Array(4);
@@ -231,7 +256,11 @@ function growing(input, pixels, stemBox, trunk, time, extent, phase, gray) {
         const src = texel(box, u[i], v[i], last);
         // Both reveal maps use the red channel independently of PNG alpha.
         const coverage = reveal === last ? src : texel(box, u[i], v[i], reveal);
-        const opacity = clamp(1 + (mask[coverage] / 255 - time) * 100);
+        // The cutoff applies to the source, before the reveal subtracts
+        // alpha. Surviving pixels can therefore fade below the cutoff.
+        const alphaByte = color[src + 3];
+        if (alphaByte < 26) continue;
+        const opacity = clamp(1 + (mask[coverage] - threshold) * 100 / alphaByte);
         if (opacity) pixel(target.rgba, (row * target.width + col) * 4, color, src, tint, opacity, last > 0, gray);
       }
     }
@@ -239,28 +268,19 @@ function growing(input, pixels, stemBox, trunk, time, extent, phase, gray) {
   return target;
 }
 
-export function paintPlant({inputs, growth, state}, pixels, phase) {
-  const {growthTicks, ticksUntilGrown} = growth;
-  const time = Math.max(ticksUntilGrown, 0) / growthTicks;
-  // Subtract the integer ticks before division. Subtracting fractions can
-  // put an exact half-pixel on the wrong side of the coverage boundary.
-  const extent = clamp((growthTicks - ticksUntilGrown + growthTicks / 10) / growthTicks);
+export function paintPlant(picture, pixels, phase) {
+  const {inputs, state} = picture;
+  const transform = deformation(picture, pixels, phase);
   const layers = [];
-  let stemBox, trunk;
-  if (time && pixels.has("trunk") && pixels.has("trunk_warp")) {
-    const {width, height} = inputs.find(i => i.part === "trunk").region;
-    stemBox = bounds(pixels.get("trunk"), width, height);
-    if (stemBox) trunk = texture(pixels.get("trunk_warp"), stemBox);
-  }
   for (const input of inputs) {
     const data = pixels.get(input.part);
     if (!data) continue;
-    if (input.part === "mound") layers.push(plain(input, data, moundOpacity(time)));
+    if (input.part === "mound" && transform) layers.push(plain(input, data, transform.moundOpacity));
     if (input.part === "trunk" || input.part === "leaves") {
       // The retained color fraction is rounded first. Reusing the stage
       // fraction directly changes ties on a full 8-bit gradient.
       const gray = input.part === "leaves" ? 1 - f(1 - f(state.treeGrayStageIndex / 15)) : 0;
-      const color = time ? growing(input, pixels, stemBox, trunk, time, extent, phase, gray) : plain(input, data, 1, gray);
+      const color = transform ? growing(input, pixels, transform, gray) : plain(input, data, 1, gray);
       if (color) layers.push(color);
     }
   }

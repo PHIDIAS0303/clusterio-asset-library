@@ -347,6 +347,21 @@ test("trunk and leaf visibility sample the red threshold independently of the ot
   }
 });
 
+test("the source cutoff precedes an absolute alpha loss on both juvenile color parts", async () => {
+  const p = plant();
+  for (const [alpha, mask, shown] of [
+    [25, 255, 0], [26, 255, 26], [121, 26, 121], [255, 23, 2],
+    [106, 24, 0], [164, 24, 11], [200, 24, 47], [255, 24, 102], [164, 25, 111],
+  ]) {
+    const read = ({part}) => part.endsWith("_alpha") ?
+      Uint8Array.of(mask, 0, 0, 255) : Uint8Array.of(255, 255, 255, alpha);
+    const juvenile = await renderPlant(plantPicture(p, age(10)), read);
+    const mature = await renderPlant(plantPicture(p, age(0)), read);
+    assert.deepEqual(juvenile.layers.slice(1).map(l => l.rgba[3]), [shown, shown]);
+    assert.deepEqual(mature.layers.map(l => l.rgba[3]), [alpha, alpha]);
+  }
+});
+
 test("minification averages two or four source texels per axis and never colors pixels from transparent RGB", async () => {
   const p = gradientPlant(80);
   const read = ({part, region: {width, height}}) => {
