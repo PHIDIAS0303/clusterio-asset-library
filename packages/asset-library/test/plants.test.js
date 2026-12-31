@@ -322,6 +322,28 @@ test("a stale recipe cannot silently substitute a different growth tick or a lea
   assert.deepEqual(await renderPlant(selected, read), {complete: false, layers: [], gaps: selected.gaps});
 });
 
+test("a stored plant needs its selected spatial variation and an observed leaf color", async () => {
+  const p = plant(undefined, 1, 2);
+  const read = () => assert.fail("a stale selection must not read textures");
+  for (const ticks of [0, 50]) {
+    const picture = plantPicture(p, age(ticks, 2));
+    for (const [change, reason] of [
+      [{graphicsVariation: null}, "missing-graphics-variation"],
+      [{graphicsVariation: 1}, "invalid-graphics-variation"],
+      [{treeColorIndex: undefined}, "missing-tree-color"],
+      [{treeColorIndex: 0}, "invalid-tree-color"],
+    ]) {
+      const result = await renderPlant({...picture, state: {...picture.state, ...change}}, read);
+      assert.equal(result.complete, false);
+      assert.equal(result.gaps[0].reason, reason);
+      assert.deepEqual(result.layers, []);
+    }
+    const mixed = structuredClone(picture);
+    mixed.inputs.at(-1).path = plantPicture(p, age(ticks, 1)).inputs.at(-1).path;
+    assert.equal((await renderPlant(mixed, read)).gaps[0].reason, "invalid-graphics-variation");
+  }
+});
+
 test("losing the gray stage cannot turn a leaf tint into a complete rendering", async () => {
   const picture = plantPicture(plant(), age(0));
   for (const gray of [undefined, null, -1, 16, 0.5]) {

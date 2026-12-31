@@ -362,6 +362,12 @@ test("neighboring growth maps render byte-for-byte through the region cache, inc
   })));
   const rows = await snapshot.getPlantPictures(queries);
   const expected = [];
+  for (const [i, state] of [[0, {...rows[0].state, graphicsVariation: 2}], [7, {...rows[7].state, treeColorIndex: null}]]) {
+    const stale = await renderPlant({...rows[i], state}, snapshot);
+    assert.equal(stale.complete, false);
+    assert.deepEqual(stale.layers, []);
+  }
+  assert.deepEqual(work(), {runs: 2, decodes: 0, crops: 0});
   for (const {state} of queries) {
     const result = await renderPlant(plantPicture(grid.prototype, state), sources);
     assert.ok(result.complete);
@@ -488,7 +494,8 @@ test("plant batches preserve observations and reject contradictory growth recipe
   const snapshot = await select("1.0.1", plantSheet);
   const many = Array.from({length: 257}, (_, i) => plantQuery(100 - i));
   assert.deepEqual((await snapshot.getPlantPictures(many)).map(r => r.state), many.map(q => q.state));
-  const queries = [plantQuery(50), plantQuery(0), plantQuery(null), plantQuery(25, "lostMap")];
+  const queries = [plantQuery(50), plantQuery(0), plantQuery(null), plantQuery(25, "lostMap"),
+    {...plantQuery(50), state: {...age(50), treeColorIndex: null}}];
   for (const change of [
     rows => { rows.reverse(); },
     rows => { rows[0].inputs.pop(); },
@@ -511,6 +518,7 @@ test("plant batches preserve observations and reject contradictory growth recipe
     rows => { rows[0].excluded.push({path: "variations[0].leaves", reason: "unrecognized"}); },
     rows => { Object.assign(rows[2], {complete: true, gaps: []}); },
     rows => { Object.assign(rows[3], {complete: true, gaps: []}); },
+    rows => { rows[4] = {...rows[0], state: rows[4].state}; },
   ]) {
     const {mock} = t.mock.method(globalThis, "fetch", async (...args) => {
       const answer = await (await real(...args)).json();

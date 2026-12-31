@@ -1,4 +1,4 @@
-import {aligned, plantFields, plantMaps, plantParts, plantStage, validGrowth} from "../natural/plants.js";
+import {aligned, plantFields, plantInputPath, plantParts, plantStage, validGrowth} from "../natural/plants.js";
 import {positive, record, uint} from "../natural/sheet.js";
 import {sha} from "./transport.js";
 
@@ -15,9 +15,7 @@ export function validPlantQuery(query) {
 
 function validInput(input, index) {
   const {source, region, part, path, shift, scale, tint} = input;
-  const expected = part === "mound" ? "growth_mounds[0]" :
-    (plantMaps.includes(part) ? "growth_variations[" : "variations[") + index + "]." + part;
-  return path === expected && text(input.filename) && input.filename === source?.path && sha(source.sha256) &&
+  return path === plantInputPath(part, index) && text(input.filename) && input.filename === source?.path && sha(source.sha256) &&
     [source.size, source.width, source.height].every(positive) && source.width <= 16384 && source.height <= 16384 &&
     source.width * source.height <= 8192 ** 2 && record(region) && Object.keys(region).length === 4 &&
     uint(region.left) && uint(region.top) && positive(region.width) && positive(region.height) &&

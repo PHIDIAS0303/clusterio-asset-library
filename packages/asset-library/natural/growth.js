@@ -1,5 +1,6 @@
 import {paintPlant} from "./plant-pixels.js";
-import {plantMaps, plantParts, plantStage, validGrowth} from "./plants.js";
+import {plantInputPath, plantMaps, plantParts, plantStage, validGrowth} from "./plants.js";
+import {positive} from "./sheet.js";
 
 function rgba(data, width, height) {
   // A texture cache can live in a different frame with its own constructors.
@@ -70,12 +71,19 @@ export async function renderPlant(picture, sources) {
       return {complete: false, layers: [], gaps};
     }
     // A serialized selection must still describe the observation being drawn.
-    const {ticksUntilGrown, treeStageIndex} = picture.state ?? {};
+    const {ticksUntilGrown, treeStageIndex, graphicsVariation: variation, treeColorIndex: color} = picture.state ?? {};
     if (ticksUntilGrown !== growth.ticksUntilGrown) {
       gaps.push({part: "plant", field: "ticksUntilGrown", reason: ticksUntilGrown == null ? "missing-growth-time" : "invalid-growth-time"});
     }
     if (plantStage(treeStageIndex, growth.leafFrames) !== (leafy ? "leaves" : "leafless")) {
       gaps.push({part: "leaves", field: "treeStageIndex", reason: treeStageIndex == null ? "missing-tree-stage" : "invalid-tree-stage"});
+    }
+    if (!positive(variation) || inputs.some(i => i.path !== plantInputPath(i.part, variation - 1))) {
+      gaps.push({part: "plant", field: "graphicsVariation",
+        reason: variation == null ? "missing-graphics-variation" : "invalid-graphics-variation"});
+    }
+    if (leafy && !positive(color)) {
+      gaps.push({part: "leaves", field: "treeColorIndex", reason: color == null ? "missing-tree-color" : "invalid-tree-color"});
     }
     if (gaps.length) return {complete: false, layers: [], gaps};
   }

@@ -5,6 +5,13 @@ export const plantFields = ["graphicsVariation", "ticksUntilGrown", "treeStageIn
 const stemMaps = ["growth_warp", "trunk_warp", "trunk_alpha"];
 export const plantMaps = [...stemMaps, "harvest_warp", "harvest_alpha"];
 
+// The mound is shared. Every other input comes from the same spatial variation.
+export function plantInputPath(part, index) {
+  if (part === "mound") return "growth_mounds[0]";
+  const group = plantMaps.includes(part) ? "growth_variations" : "variations";
+  return group + "[" + index + "]." + part;
+}
+
 export function plantParts(growing, leafy) {
   const parts = leafy ? ["trunk", "leaves"] : ["trunk"];
   return growing ? ["mound", ...parts, ...(leafy ? plantMaps : stemMaps)] : parts;
@@ -105,7 +112,8 @@ export function plantPicture(prototype, state = {}) {
   }
 
   let reference;
-  function add(part, field, sprite, tint = undefined) {
+  function add(part, sprite, tint = undefined) {
+    const field = plantInputPath(part, i);
     const frame = cell(sprite);
     if (typeof frame === "string") return gap(part, field, frame);
     const input = {part, path: field, ...frame, tint: tint ?? frame.tint};
@@ -119,20 +127,20 @@ export function plantPicture(prototype, state = {}) {
     const first = Array.isArray(mounds) && cell(mounds[0]);
     if (!first || typeof first === "string" || !mounds.every(m => sameMound(first, m))) {
       gap("mound", "growth_mounds", "unsupported-layout");
-    } else inputs.push({part: "mound", path: "growth_mounds[0]", ...first});
+    } else inputs.push({part: "mound", path: plantInputPath("mound", i), ...first});
   }
-  add("trunk", path + ".trunk", choice.trunk);
+  add("trunk", choice.trunk);
   const foliage = plantStage(stage, frames);
   if (!foliage) gap("leaves", "treeStageIndex", stage == null ? "missing-tree-stage" : "invalid-tree-stage");
   else if (foliage === "leafless") excluded.push({path: path + ".leaves", reason: "leafless"});
   else {
     const base = paletteColor(prototype.colors, color, gap);
     if (!uint(gray) || gray > 15) gap("leaves", "treeGrayStageIndex", gray == null ? "missing-gray-stage" : "invalid-gray-stage");
-    else if (base) add("leaves", path + ".leaves", leafSheet(leaves, stage), leafTint(base, gray));
+    else if (base) add("leaves", leafSheet(leaves, stage), leafTint(base, gray));
   }
   if (young) {
     const prefix = "growth_variations[" + i + "].";
-    for (const field of foliage === "leaves" ? plantMaps : stemMaps) add(field, prefix + field, map[field]);
+    for (const field of foliage === "leaves" ? plantMaps : stemMaps) add(field, map[field]);
     for (const field of ["shadow_warp", "shadow_alpha"]) {
       if (map[field] != null) excluded.push({path: prefix + field, reason: "shadow"});
     }
