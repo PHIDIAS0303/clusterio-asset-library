@@ -255,6 +255,10 @@ export async function deposit(prototype: Record<string, unknown>, state: Natural
   const snapshot = await AssetLibrary.connectService({url: "http://localhost", token: "x"}).principal().snapshot();
   if (!snapshot.getNaturalPictures) return;
   const [answer] = await snapshot.getNaturalPictures([{type: "resource", name: "ore", state}]);
+  if (answer.gaps.some(gap => gap.reason === "unverified-effect-phase")) {
+    const body = answer.layers.find(layer => layer.role === "body");
+    return {body, layered: body?.path === "stages.layers[0]", gaps: answer.gaps};
+  }
   if (!answer.complete) return answer.gaps;
   const {region, source, randomizeVisualPosition} = answer.layers[0];
   const pieces = await snapshot.batch([{kind: "region", path: source.path, sha256: source.sha256, region}]);

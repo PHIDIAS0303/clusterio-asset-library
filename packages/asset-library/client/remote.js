@@ -55,7 +55,7 @@ function naturalAnswer(row, {state}) {
       row.complete !== (row.gaps.length === 0)) return false;
   if (!row.layers.length) return !row.complete;
   const layer = row.layers[0], {source, region} = layer ?? {};
-  if (layer?.role !== "body" || layer.path !== "stages.sheet" || layer.renderLayer !== "resource" ||
+  if (layer?.role !== "body" || !["stages.sheet", "stages.layers[0]"].includes(layer.path) || layer.renderLayer !== "resource" ||
       typeof layer.randomizeVisualPosition !== "boolean" || !row.gaps.every(gap => gap?.part === "effect")) return false;
   return Number.isInteger(row.state.amount) && row.state.amount > 0 && row.state.amount <= 0xffffffff &&
     Number.isInteger(row.state.graphicsVariation) && row.state.graphicsVariation > 0 &&
@@ -160,11 +160,11 @@ function pinned(io, info, current, report, options) {
   const getVehicles = () => table("vehicles", vehicleRuleVersion, vehicle => ({...vehicle,
     files: Object.fromEntries(withImages(vehicle.files.map(source => ({source}))).map(file => [file.source.path, file]))}));
 
-  async function pictures(kind, queries, matches) {
+  async function pictures(kind, queries, matches, search = "") {
     if (!Array.isArray(queries)) throw invalid("Expected a list of " + kind);
     const output = [];
     for (let i = 0; i < queries.length; i += batchSize) {
-      const slice = queries.slice(i, i + batchSize), answer = await ask(kind, "POST", slice);
+      const slice = queries.slice(i, i + batchSize), answer = await ask(kind + search, "POST", slice);
       if (answer?.revision !== revision || !Array.isArray(answer.rows) || answer.rows.length !== slice.length ||
           !answer.rows.every((row, i) => row?.type === slice[i].type && row.name === slice[i].name && matches(row, slice[i]))) {
         throw conflict("Unexpected " + kind + " answer");
@@ -178,7 +178,8 @@ function pinned(io, info, current, report, options) {
     // JSON would turn a non-finite observation into a missing observation.
     if (Array.isArray(queries) && queries.some(q => [q?.state?.amount, q?.state?.graphicsVariation]
       .some(value => value != null && !Number.isFinite(value)))) throw invalid("Invalid resource state");
-    return pictures("natural", queries, naturalAnswer);
+    // Older clients validate the entire batch against the original stages.sheet path.
+    return pictures("natural", queries, naturalAnswer, "?wells=true");
   }
 
   async function getIconMenu(categories) {

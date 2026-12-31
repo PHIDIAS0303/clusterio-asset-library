@@ -3,7 +3,12 @@ import {color, layerRole, sheetCell, sheetOf, specialEffect} from "../images/lay
 const record = value => value !== null && typeof value === "object" && !Array.isArray(value);
 const uint = value => Number.isInteger(value) && value >= 0 && value <= 0xffffffff;
 const positive = value => uint(value) && value > 0;
-const path = "stages.sheet";
+
+function fluidField(prototype) {
+  if (prototype?.category === "basic-fluid") return "category";
+  const products = prototype?.minable?.results;
+  if (Array.isArray(products) && products.some(item => item?.type === "fluid")) return "minable.results";
+}
 
 function richness(counts, rows, amount) {
   if (!Array.isArray(counts) || counts.length !== rows) return;
@@ -18,27 +23,28 @@ function richness(counts, rows, amount) {
   return row;
 }
 
-// A single AnimationSheet has one row per richness stage and one column per graphics variation.
-function selectBody(prototype, state, gaps) {
+// One row per richness stage and one column per observed graphics variation.
+function selectBody(prototype, state, gaps, fluid, wells) {
   const gap = (field, reason) => { gaps.push({part: "body", field, reason}); };
   if (!record(state) || Object.keys(state).some(key => key !== "amount" && key !== "graphicsVariation")) {
     return gap("state", "unsupported-state");
   }
   if (prototype?.type !== "resource") return gap("type", "unsupported-type");
-  if (prototype.category === "basic-fluid") return gap("category", "unsupported-fluid-stage");
-  const products = prototype.minable?.results;
-  if (Array.isArray(products) && products.some(item => item?.type === "fluid")) {
-    return gap("minable.results", "unsupported-fluid-stage");
-  }
-  if (prototype.infinite) return gap("infinite", "unsupported-infinite-resource");
   const {stage_counts: counts, stages, randomize_visual_position: randomizeVisualPosition = true} = prototype;
-  const sheet = stages?.sheet;
+  // These wells have a single row even when infinite. Neither depletion nor initial amount changes it.
+  if (fluid && (!wells || !Array.isArray(counts) || counts.length !== 1 || counts[0] !== 0)) {
+    return gap(fluid, "unsupported-fluid-stage");
+  }
+  if (prototype.infinite && !fluid) return gap("infinite", "unsupported-infinite-resource");
+  const layered = fluid && Array.isArray(stages?.layers) && stages.layers.length === 1;
+  const path = layered ? "stages.layers[0]" : "stages.sheet";
+  const sheet = layered ? stages.layers[0] : stages?.sheet;
   if (!record(stages) || Object.keys(stages).length !== 1 || !record(sheet) || sheet.layers !== undefined ||
       sheet.stripes !== undefined || sheet.filenames !== undefined || sheet.frame_sequence !== undefined ||
       (sheet.run_mode ?? "forward") !== "forward" || (sheet.repeat_count ?? 1) !== 1) {
     return gap("stages", "unsupported-layout");
   }
-  const {frame_count: columns = 1, variation_count: rows, line_length = 0, filename, scale = 1} = sheet;
+  const {frame_count: columns = 1, variation_count: rows = layered ? 1 : undefined, line_length = 0, filename, scale = 1} = sheet;
   if (!positive(columns) || !positive(rows) || !Number.isSafeInteger(rows * columns) ||
       line_length !== 0 && line_length !== columns) {
     return gap(path, "unsupported-layout");
@@ -76,13 +82,25 @@ function selectBody(prototype, state, gaps) {
     tint: color(sheet.tint), renderLayer: "resource", randomizeVisualPosition};
 }
 
-export function naturalPicture(prototype, state = {}) {
-  const gaps = [];
-  const layer = selectBody(prototype, state, gaps);
-  if (prototype?.type === "resource") {
-    for (const field of ["stages_effect", "stateless_visualisation"]) {
-      if (prototype[field] !== undefined) gaps.push({part: "effect", field, reason: "unsupported-effect"});
-    }
+function effectGaps(prototype, well, gaps) {
+  const gap = (field, reason = "unsupported-effect") => { gaps.push({part: "effect", field, reason}); };
+  if (prototype.stages_effect !== undefined) gap("stages_effect");
+  const effects = prototype.stateless_visualisation;
+  if (effects === undefined) return;
+  if (!well || !Array.isArray(effects) || !effects.length) return gap("stateless_visualisation");
+  // The observed body variation says nothing about the phase of each independent animation.
+  for (const [i, effect] of effects.entries()) {
+    const field = "stateless_visualisation[" + i + "]";
+    const frames = effect?.animation?.frame_count;
+    if (positive(frames) && frames > 1) gap(field + ".animation", "unverified-effect-phase");
+    else gap(field);
   }
+}
+
+export function naturalPicture(prototype, state = {}, {wells = true} = {}) {
+  const gaps = [];
+  const fluid = fluidField(prototype);
+  const layer = selectBody(prototype, state, gaps, fluid, wells);
+  if (prototype?.type === "resource") effectGaps(prototype, fluid && wells, gaps);
   return {complete: !!layer && !gaps.length, layers: layer ? [layer] : [], gaps};
 }

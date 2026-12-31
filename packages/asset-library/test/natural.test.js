@@ -77,3 +77,85 @@ test("a guessed variation or a world coordinate cannot supply missing observatio
     assert.deepEqual(result, {complete: false, layers: [], gaps: [{part: "body", field: "state", reason: "unsupported-state"}]});
   }
 });
+
+const wellBody = {filename: "__springs__/well.png", frame_count: 4, line_length: 4,
+  width: 12, height: 6, shift: [0.25, -0.125], scale: 0.5};
+const well = {type: "resource", category: "basic-fluid", infinite: true, stage_counts: [0],
+  stages: {sheet: {...wellBody, variation_count: 1}}};
+const vent = {type: "resource", minable: {results: [{type: "fluid", name: "brine"}]}, stage_counts: [0],
+  stages: {layers: [wellBody]}};
+
+test("a single-stage well selects its observed column independently of amount or depletion", () => {
+  for (const [prototype, path] of [[well, "stages.sheet"], [vent, "stages.layers[0]"], [{...vent, infinite: true}, "stages.layers[0]"]]) {
+    for (const amount of [1, 60000, 300000, 600000]) for (let graphicsVariation = 1; graphicsVariation <= 4; graphicsVariation++) {
+      const {layers, complete, gaps} = naturalPicture(prototype, {amount, graphicsVariation});
+      assert.ok(complete);
+      assert.deepEqual(gaps, []);
+      assert.deepEqual(layers, [{path, filename: wellBody.filename, renderLayer: "resource", role: "body", blend: "normal",
+        region: {left: 12 * (graphicsVariation - 1), top: 0, width: 12, height: 6}, tint: [1, 1, 1, 1],
+        shift: wellBody.shift, scale: 0.5, randomizeVisualPosition: true}]);
+    }
+  }
+});
+
+test("offset well sheets use their own frame count and origin", () => {
+  for (const [prototype, columns] of [[well, 2], [vent, 3]]) {
+    const layer = {...wellBody, x: 12, frame_count: columns, line_length: columns};
+    const stages = prototype === well ? {sheet: {...layer, variation_count: 1}} : {layers: [layer]};
+    const changed = {...prototype, stages};
+    for (let i = 1; i <= columns; i++) {
+      const picture = naturalPicture(changed, {amount: 100, graphicsVariation: i});
+      assert.deepEqual(picture.layers[0].region, {left: i * 12, top: 0, width: 12, height: 6});
+    }
+    const outside = naturalPicture(changed, {amount: 100, graphicsVariation: columns + 1});
+    assert.equal(outside.gaps[0].reason, "invalid-graphics-variation");
+    assert.deepEqual(outside.layers, []);
+  }
+});
+
+test("unresolved bubbles and smoke keep the selected well body incomplete", () => {
+  const effects = [32, 47, 47].map(frame_count => ({animation: {frame_count}}));
+  const subject = {...well, stateless_visualisation: effects, draw_stateless_visualisation_under_building: false};
+  const result = naturalPicture(subject, state);
+  assert.deepEqual(result.layers, naturalPicture(well, state).layers);
+  assert.equal(result.complete, false);
+  assert.deepEqual(result.gaps, effects.map((_, i) => ({part: "effect", field: "stateless_visualisation[" + i + "].animation",
+    reason: "unverified-effect-phase"})));
+  const unknown = naturalPicture(subject, {amount: 50});
+  assert.deepEqual(unknown.layers, []);
+  assert.deepEqual(unknown.gaps, [{part: "body", field: "graphicsVariation", reason: "missing-graphics-variation"}, ...result.gaps]);
+  assert.equal(naturalPicture(subject, {...state, underBuilding: true}).gaps[0].reason, "unsupported-state");
+});
+
+test("other well effects stay unresolved without implying that a phase would suffice", () => {
+  const result = naturalPicture({...vent, stages_effect: {}, stateless_visualisation: [
+    {animation: {frame_count: 1}}, {animation: {frame_count: 64}}, {},
+  ]}, state);
+  assert.equal(result.complete, false);
+  assert.deepEqual(result.layers, naturalPicture(vent, state).layers);
+  assert.deepEqual(result.gaps, [
+    {part: "effect", field: "stages_effect", reason: "unsupported-effect"},
+    {part: "effect", field: "stateless_visualisation[0]", reason: "unsupported-effect"},
+    {part: "effect", field: "stateless_visualisation[1].animation", reason: "unverified-effect-phase"},
+    {part: "effect", field: "stateless_visualisation[2]", reason: "unsupported-effect"},
+  ]);
+});
+
+test("well bodies require a proven layout, a positive amount and an in-range variation", () => {
+  for (const p of [well, vent]) {
+    for (const [given, reason] of [[{amount: 1}, "missing-graphics-variation"], [{graphicsVariation: 1}, "missing-amount"],
+      [{amount: 1, graphicsVariation: 0}, "invalid-graphics-variation"], [{amount: 1, graphicsVariation: 5}, "invalid-graphics-variation"],
+      [{amount: 0, graphicsVariation: 2}, "invalid-amount"]]) {
+      const r = naturalPicture(p, given);
+      assert.ok(!r.complete && !r.layers.length);
+      assert.equal(r.gaps[0].reason, reason);
+    }
+  }
+  for (const p of [{...well, stage_counts: [10]}, {...vent, stage_counts: [100, 0]},
+    {...well, stages: {sheet: {...wellBody, variation_count: 2}}}, {...vent, stages: {layers: [wellBody, wellBody]}},
+    {...vent, stages: {layers: [{...wellBody, line_length: 2}]}}, {...vent, stages: {...well.stages, ...vent.stages}},
+    {...ore, stage_counts: [0], stages: vent.stages}, {...well, stages: {layers: []}}]) {
+    const answer = naturalPicture(p, state);
+    assert.ok(!answer.complete && !answer.layers.length && answer.gaps.length, JSON.stringify(p));
+  }
+});

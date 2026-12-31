@@ -108,8 +108,11 @@ test("vehicles match their types", async t => {
 test("natural pictures and observation gaps match their types", async t => {
   const snapshot = await openBelts(t);
   const pictures = await snapshot.getNaturalPictures([{type: "resource", name: "ore", state: {amount: 5, graphicsVariation: 2}},
-    {type: "resource", name: "ore", state: {amount: 5}}]);
+    {type: "resource", name: "ore", state: {amount: 5}},
+    {type: "resource", name: "vent", state: {amount: 5, graphicsVariation: 2}}]);
   assert.ok(pictures[0].complete && pictures[0].layers.length && pictures[1].gaps.length);
+  assert.equal(pictures[2].layers[0].path, "stages.layers[0]");
+  assert.equal(pictures[2].gaps[0].reason, "unverified-effect-phase");
   assert.deepEqual(problems([["Awaited<ReturnType<NonNullable<library.ServiceSnapshot[\"getNaturalPictures\"]>>>", pictures]]), []);
 });
 
