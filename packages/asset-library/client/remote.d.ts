@@ -221,7 +221,7 @@ export interface ServiceSnapshot extends ServiceReader {
   getVehicles(): Promise<{rows: readonly Vehicle[]; gaps: readonly TableGap[]}>;
   /** The answers of `machinePicture` in the order of the queries, each layer with its original sheet. */
   getMachines(queries: readonly MachineQuery[]): Promise<readonly Machine[]>;
-  /** Solid resource pictures in request order. Older clients may lack this method. */
+  /** Solid ore and fluid well pictures in request order. Check gaps even when a body is available. */
   getNaturalPictures?(queries: readonly NaturalQuery[]): Promise<readonly NaturalResult[]>;
   /** Explicitly request ground rail data. The first request may run a private measurement. */
   railProfile(): Promise<RailProfile & {definitionIdentity: DefinitionIdentity}>;

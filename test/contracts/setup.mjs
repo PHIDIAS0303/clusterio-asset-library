@@ -77,7 +77,11 @@ export async function openBelts(t, {start = listen, connect = AssetLibrary.conne
   const locomotive = {type: "locomotive", name: "locomotive", joint_distance: 4, wheels: turned,
     pictures: {rotated: {layers: [turned.rotated, {...turned.rotated, filename: "__base__/none.png", apply_runtime_tint: true}]}}};
   const service = await openService({...f.options, run: (binary, args, {cwd}) => emitDump(cwd, {...prototypes(), pipe: {pipe: {pictures}}, "storage-tank": {"storage-tank": tank},
-    resource: {ore: {type: "resource", stage_counts: [5], stages: {sheet: {filename, size: 1, frame_count: 2, variation_count: 1}}}},
+    resource: {
+      ore: {type: "resource", stage_counts: [5], stages: {sheet: {filename, size: 1, frame_count: 2, variation_count: 1}}},
+      vent: {type: "resource", category: "basic-fluid", stage_counts: [0], stages: {layers: [{filename, size: 1, frame_count: 2}]},
+        stateless_visualisation: [{animation: {frame_count: 47}}]},
+    },
     locomotive: {locomotive, huge: {...locomotive, wheels: {rotated: {...turned.rotated, direction_count: 1e5}}}},
     "transport-belt": {"turbo-transport-belt": {speed: 0.125, belt_animation_set: {animation_set: animation}}, bare: {speed: 1}}})});
   const http = await start(service, {readToken: "read"});

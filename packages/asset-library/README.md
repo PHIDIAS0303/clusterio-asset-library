@@ -128,8 +128,36 @@ The native rectangle uses zero-based pixels. `shift` contains the prototype shif
 
 Offline completeness covers selection only. The service also checks the original and rectangle, then attaches
 `source` and a lazy `image` of the whole sheet. A valid body can accompany an unsupported effect with
-`complete: false`. Infinite resources, fluid wells and unsupported layouts return gaps. A service without
+`complete: false`. Infinite solid resources and unsupported layouts return gaps. A service without
 this endpoint rejects with `INCOMPATIBLE_SERVICE`. Existing sprite and region queries keep their behavior.
+
+## Fluid wells
+
+Use the same `amount` and one-based `graphicsVariation` for crude oil, sulfuric acid geysers, lithium brine
+and fluorine vents. Their `stage_counts: [0]` gives a single body row. The observed variation selects a column
+in `stages.sheet` or the sole `stages.layers[0]`. Changing the positive amount or the initial amount of an
+infinite well leaves that column unchanged. A missing or invalid observation gives no body.
+
+These wells also have animated effects. Each unresolved animation has an `unverified-effect-phase` gap
+and keeps `complete` false. A caller that can use a partial picture can still fetch the body.
+
+```js
+const [well] = await snapshot.getNaturalPictures([{type: "resource", name: "crude-oil",
+  state: {amount: 300000, graphicsVariation: 3}}]);
+for (const gap of well.gaps) console.warn(gap.part, gap.field, gap.reason);
+const body = well.layers.find(layer => layer.role === "body");
+if (body) {
+  const {source, region} = body;
+  const [crop] = await snapshot.batch([{kind: "region", path: source.path, sha256: source.sha256, region}]);
+  if (crop.gaps.length) throw new Error(crop.gaps[0].reason);
+  console.log(region, (await crop.layers[0].image.toPNG()).length);
+}
+```
+
+The caller owns placement and effect visibility under buildings. Neither the body variation nor an animation
+step establishes the phase of bubbles or smoke. A service with only solid ore support reports
+`unsupported-fluid-stage` for wells. Pass `{wells: false}` as the third argument to `naturalPicture`
+to reproduce that behavior offline.
 
 ## Errors, missing artwork and tests
 

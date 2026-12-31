@@ -83,7 +83,7 @@ async function initialize(store, options) {
     async pipes(revision) { return pipeTables(await resolver.open(revision)); },
     async vehicles(revision) { return vehicleTables(await resolver.open(revision)); },
     async machines(revision, queries) { return machinePictures(await resolver.open(revision), queries); },
-    async natural(revision, queries) { return naturalPictures(await resolver.open(revision), queries); },
+    async natural(revision, queries, options) { return naturalPictures(await resolver.open(revision), queries, options); },
     async railProfile(revision) { return railProfile(await resolver.open(revision), measure); },
     async batch(revision, requests) {
       const originals = Array.isArray(requests) && requests.every(query => query?.kind === "original" || query?.kind === "region");

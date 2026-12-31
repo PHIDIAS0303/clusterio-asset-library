@@ -215,7 +215,7 @@
               "type": "object", "allOf": [{"$ref": "#/definitions/layerStyle"}],
               "required": ["path", "filename", "region", "renderLayer", "randomizeVisualPosition"],
               "properties": {
-                "path": {"const": "stages.sheet"}, "filename": {"$ref": "#/definitions/name"},
+                "path": {"enum": ["stages.sheet", "stages.layers[0]"]}, "filename": {"$ref": "#/definitions/name"},
                 "region": {"$ref": "#/definitions/region"}, "role": {"const": "body"}, "blend": {"const": "normal"},
                 "renderLayer": {"const": "resource"}, "randomizeVisualPosition": {"type": "boolean"}
               }
