@@ -32,19 +32,23 @@ export function beltRegion({rows, frames}, {layout}, row, frame) {
 }
 
 // The parts of one belt, from back to front. `direction` is where it leads: 0 north, 4 east, 8 south, 12 west.
-// `inputs` and `outputs` count the belts it is connected to. An open end needs an extra part on the next tile, placed
-// by `offset` in tiles. A count that isn't known is listed in `unknown`, so that the application decides instead of
-// drawing a wrong end.
-export function beltParts(belt, {direction, shape = "straight", inputs, outputs, frame = 0}) {
+// An open end and a side feed both need a part on the next tile. A side feed still counts as one output.
+export function beltParts(belt, {direction, shape = "straight", inputs, outputs, sideFeed = false, frame = 0}) {
   if (!Number.isInteger(direction) || !Object.hasOwn(sides, direction)) fail("Invalid belt direction");
   if (!beltShapes.includes(shape)) fail("Invalid belt shape");
   for (const count of [inputs, outputs]) if (count !== undefined && !amount(count)) fail("Invalid belt connection count");
+  if (typeof sideFeed !== "boolean" || (sideFeed && outputs !== 1)) fail("Invalid belt side feed");
   const to = sides[direction], from = sides[(direction + turns[shape] + 16) % 16];
   const part = (role, row, offset) => ({role, row, offset,
     layers: belt.layers.map(layer => ({...layer, region: beltRegion(belt, layer, row, frame)}))});
   const parts = [part("body", shape === "straight" ? to : from + "_to_" + to, [0, 0])];
-  if (inputs === 0) parts.unshift(part("start", "starting_" + from, step[from]));
-  if (outputs === 0) parts.push(part("end", "ending_" + to, step[to]));
+  if (inputs === 0) {
+    // Starts draw with bodies in tile order, north to south then west to east. Ends draw above both.
+    const start = part("start", "starting_" + from, step[from]);
+    if (from === "north" || from === "west") parts.unshift(start);
+    else parts.push(start);
+  }
+  if (outputs === 0 || sideFeed) parts.push(part("end", "ending_" + to, step[to]));
   const unknown = [];
   if (inputs === undefined) unknown.push("start");
   if (outputs === undefined) unknown.push("end");

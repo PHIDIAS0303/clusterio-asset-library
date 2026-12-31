@@ -81,6 +81,10 @@ test("every belt comes with its original sheet, and each shape names its own pix
   // Row and frame of each part, read from the pixels themselves.
   const drawn = (belt, state) => Promise.all(beltParts(belt, state).parts.map(({layers: [{image, region}]}) => redAt(image, region)));
   assert.deepEqual(await drawn(slow, {direction: 4, inputs: 0, outputs: 0}), [28, 0, 38]);
+  assert.deepEqual(await drawn(slow, {direction: 12, inputs: 0, outputs: 0, frame: 1}), [3, 37, 31]);
+  const connected = {direction: 0, inputs: 0, outputs: 1, frame: 1};
+  assert.deepEqual(await drawn(slow, connected), [5, 25]);
+  assert.deepEqual(await drawn(slow, {...connected, sideFeed: true}), [5, 25, 35]);
   assert.deepEqual(await drawn(slow, {direction: 8, shape: "right", inputs: 1, outputs: 1, frame: 1}), [23]);
   // Each half has one frame here, so only the tile decides.
   assert.deepEqual(await Promise.all([0, 1].map(x => drawn(odd, {direction: 4, inputs: 1, outputs: 1, frame: beltFrame(odd, {tick: 4, x})}))), [[6], [7]]);
