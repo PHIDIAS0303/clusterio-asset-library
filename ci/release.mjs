@@ -80,8 +80,8 @@ export function normalizeGzip(bytes) {
 }
 
 export function releaseTag(tag) {
-  const match = /^v((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-(alpha|beta|rc)\.(?:0|[1-9]\d*))?)$/.exec(tag);
-  assert.ok(match, "Expected vX.Y.Z with optional -alpha.N, -beta.N or -rc.N");
+  const match = /^v((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-(alpha|beta|canary|rc)\.(?:0|[1-9]\d*))?)$/.exec(tag);
+  assert.ok(match, "Expected vX.Y.Z with optional -alpha.N, -beta.N, -canary.N or -rc.N");
   return {tag, version: match[1], channel: match[2] ?? "latest"};
 }
 

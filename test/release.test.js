@@ -9,7 +9,7 @@ import {test} from "node:test";
 import {gzipSync, gunzipSync} from "node:zlib";
 import {inspect, normalizeGzip, releaseTag, validateLibrary, registry} from "../ci/release.mjs";
 import {checkCandidate, checkPromotionContext, finalize, nextStep, publish} from "../ci/publish.mjs";
-import {latestStableVersion, nextBetaVersion, nextStableVersion, parseStableVersion, repackLibraryTarball, resolveTargetVersion} from "../ci/promote.mjs";
+import {latestStableVersion, nextBetaVersion, nextCanaryVersion, nextStableVersion, parseStableVersion, repackLibraryTarball, resolveTargetVersion} from "../ci/promote.mjs";
 
 const release = {...releaseTag("v1.2.3"), packages: {
   "asset-library": {name: "@solarcloud7/clusterio-asset-library", file: "asset-library.tgz", integrity: "sha512-first", shasum: "hash"},
@@ -43,7 +43,7 @@ function metadata(...live) {
 
 test("tags select explicit stable and prerelease channels", () => {
   assert.equal(release.channel, "latest");
-  for (const channel of ["alpha", "beta", "rc"]) {
+  for (const channel of ["alpha", "beta", "canary", "rc"]) {
     assert.equal(releaseTag("v0.1.0-" + channel + ".2").channel, channel);
   }
   for (const bad of ["1.2.3", "v01.2.3", "v1.2.3-dev.0", "v1.2.3-rc", "v1.2.3+test", "v1.2.3/other"]) {
@@ -77,13 +77,19 @@ test("only main dispatch can promote the tested artifact through both approvals"
     parse(await readFile(new URL("../.github/workflows/" + name + ".yml", import.meta.url), "utf8"))));
   const pkg = JSON.parse(await readFile(new URL("../packages/asset-library/package.json", import.meta.url)));
   assert.equal(pkg.repository.url, `git+https://github.com/${context.GITHUB_REPOSITORY}.git`);
-  assert.deepEqual(Object.keys(workflow.on), ["workflow_dispatch"]);
+  assert.deepEqual(Object.keys(workflow.on).sort(), ["push", "workflow_dispatch"]);
+  assert.deepEqual(workflow.on.push, {branches: ["main"]});
   assert.deepEqual(workflow.on.workflow_dispatch.inputs.bump.options, ["patch", "minor", "major"]);
   assert.equal(workflow.on.workflow_dispatch.inputs.bump.default, "patch");
   assert.equal(workflow.on.workflow_dispatch.inputs.version.required, false);
   const {jobs} = workflow;
   assert.equal(jobs.checks.uses, "./.github/workflows/ci.yml");
-  assert.equal(jobs.checks.if, `github.repository == '${context.GITHUB_REPOSITORY}' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'`);
+  assert.equal(jobs.checks.if, `github.repository == '${context.GITHUB_REPOSITORY}' && (github.event_name == 'workflow_dispatch' || github.event_name == 'push') && github.ref == 'refs/heads/main'`);
+  assert.equal(jobs["publish-canary"].if, `github.repository == '${context.GITHUB_REPOSITORY}' && github.event_name == 'push' && github.ref == 'refs/heads/main'`);
+  assert.equal(jobs["publish-canary"].needs, "checks");
+  assert.equal(jobs["publish-canary"].environment, "npm-publish");
+  assert.deepEqual(jobs["publish-canary"].permissions, {contents: "read", "id-token": "write"});
+  assert.equal(jobs["plan-promotion"].if, `github.repository == '${context.GITHUB_REPOSITORY}' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'`);
   assert.equal(jobs["plan-promotion"].needs, "checks");
   const steps = ci.jobs.package.steps;
   const tested = steps.findIndex(step => step.run === "pnpm run test:package");
@@ -101,8 +107,9 @@ test("only main dispatch can promote the tested artifact through both approvals"
   for (const job of [...Object.values(ci.jobs), jobs.checks, jobs["plan-promotion"]]) {
     assert.deepEqual(job.permissions ?? ci.permissions, {contents: "read"});
   }
-  assert.equal(Object.keys(jobs).length, 8);
+  assert.equal(Object.keys(jobs).length, 9);
   const artifact = job => job.steps.find(step => step.uses?.startsWith("actions/download-artifact@")).with["artifact-ids"];
+  assert.equal(artifact(jobs["publish-canary"]), expression("needs.checks.outputs.artifact_id"));
   for (const channel of ["beta", "production"]) {
     const gate = jobs["approve-" + channel], npm = jobs["publish-" + channel], github = jobs["release-" + channel];
     assert.equal(gate.environment, "approve-" + channel);
@@ -134,8 +141,11 @@ test("promotion helpers validate versions, increment betas, and require main wor
   assert.equal(nextStableVersion("major", ["0.10.1"], ["v0.10.2"]), "1.0.0");
   assert.equal(resolveTargetVersion({bump: "minor", version: ""}, ["0.10.1"], []), "0.11.0");
   assert.equal(resolveTargetVersion({bump: "patch", version: "0.12.0"}, ["0.10.1"], []), "0.12.0");
+  assert.equal(nextCanaryVersion(["0.10.1"], [], 42), "0.10.2-canary.42");
+  assert.equal(nextCanaryVersion(["0.10.1", "0.10.2-canary.50"], [], 42), "0.10.2-canary.51");
   assert.throws(() => nextStableVersion("preminor", ["0.10.1"], []));
   assert.equal(checkPromotionContext(context, "v0.10.2-beta.1"), "v0.10.2-beta.1");
+  assert.equal(checkPromotionContext({...context, GITHUB_EVENT_NAME: "push"}, "v0.10.2-canary.42"), "v0.10.2-canary.42");
   for (const patch of [
     {GITHUB_EVENT_NAME: "push"}, {GITHUB_EVENT_NAME: "pull_request"}, {GITHUB_EVENT_NAME: "workflow_run"},
     {GITHUB_REF: "refs/tags/" + tag},
@@ -165,7 +175,7 @@ test("a published version must match both hashes, identity and channel", async t
 });
 
 test("old or conflicting tags cannot downgrade any npm channel", () => {
-  for (const channel of ["latest", "alpha", "beta", "rc"]) {
+  for (const channel of ["latest", "alpha", "beta", "canary", "rc"]) {
     const previous = channel === "latest" ? "1.10.0" : "1.2.3-" + channel + ".10";
     const candidate = channel === "latest" ? version : "1.2.3-" + channel + ".2";
     const state = metadata();

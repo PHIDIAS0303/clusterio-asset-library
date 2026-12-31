@@ -1,6 +1,8 @@
 name: Publish Clusterio Asset Library
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       bump:
@@ -30,20 +32,21 @@ jobs:
   checks:
     if: >-
       github.repository == 'solarcloud7/clusterio-asset-library' &&
-      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+      (github.event_name == 'workflow_dispatch' || github.event_name == 'push') &&
+      github.ref == 'refs/heads/main'
     uses: ./.github/workflows/ci.yml
 
-  plan-promotion:
+  publish-canary:
+    if: >-
+      github.repository == 'solarcloud7/clusterio-asset-library' &&
+      github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: checks
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
+    environment: npm-publish
     permissions:
       contents: read
-    outputs:
-      base_version: ${{ steps.resolve.outputs.base_version }}
-      beta_version: ${{ steps.resolve.outputs.beta_version }}
-      beta_tag: ${{ steps.resolve.outputs.beta_tag }}
-      prod_tag: ${{ steps.resolve.outputs.prod_tag }}
+      id-token: write
     steps:
       - &checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -56,6 +59,42 @@ jobs:
         with:
           node-version: 24.22.3
           package-manager-cache: false
+      - name: Require the exact package job output
+        env:
+          ARTIFACT_ID: ${{ needs.checks.outputs.artifact_id }}
+        run: '[[ "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          artifact-ids: ${{ needs.checks.outputs.artifact_id }}
+          merge-multiple: true
+          path: dist/source
+      - name: Resolve next canary version
+        id: canary
+        run: node ci/promote.mjs canary "$GITHUB_RUN_NUMBER"
+      - name: Re-stamp verified archive for canary and publish to npm (@canary)
+        env:
+          CANARY_TAG: ${{ steps.canary.outputs.canary_tag }}
+        run: |
+          node ci/promote.mjs repack "$CANARY_TAG" dist/source dist/asset-library
+          node ci/publish.mjs publish-promoted "$CANARY_TAG"
+
+  plan-promotion:
+    if: >-
+      github.repository == 'solarcloud7/clusterio-asset-library' &&
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      base_version: ${{ steps.resolve.outputs.base_version }}
+      beta_version: ${{ steps.resolve.outputs.beta_version }}
+      beta_tag: ${{ steps.resolve.outputs.beta_tag }}
+      prod_tag: ${{ steps.resolve.outputs.prod_tag }}
+    steps:
+      - *checkout
+      - *node
       - name: Resolve next beta and production tags
         id: resolve
         env:
