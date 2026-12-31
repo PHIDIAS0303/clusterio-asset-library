@@ -48,6 +48,9 @@ export function resolveTargetVersion({bump = "patch", version = ""} = {}, publis
 
 export function nextBetaVersion(baseVersion, publishedVersions = [], existingTags = []) {
   const base = parseStableVersion(baseVersion);
+  // A legacy canary at the same base version outranks a beta in caret ranges.
+  assert.ok(!publishedVersions.some(v => v.startsWith(base + "-canary.") && canaryPattern.test(v)),
+    `A published canary shares ${base}. Choose a minor or major bump for the first promotion.`);
   const prefix = `${base}-beta.`;
   let max = 0;
   for (const entry of [...publishedVersions, ...existingTags.map(t => t.replace(/^v/, ""))]) {

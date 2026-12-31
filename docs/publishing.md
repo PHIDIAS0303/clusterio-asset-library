@@ -1,6 +1,12 @@
 # Release Clusterio Asset Library
 
-Use [Publish Clusterio Asset Library](../.github/workflows/publish.yml) on `main`. Only `@solarcloud7/clusterio-asset-library` is public. The workspace root, service and Clusterio plugin stay private. Every green push to `main` automatically publishes a prerelease build (`<nextPatch>-canary.<run>`) under npm `@canary` with zero git tags or GitHub Releases. Pushing a tag never starts this workflow; `@beta` and `@latest` strictly require `workflow_dispatch` plus both approvals.
+Use [Publish Clusterio Asset Library](../.github/workflows/publish.yml) on `main`. Only `@solarcloud7/clusterio-asset-library` is public. The workspace root, service and Clusterio plugin stay private.
+
+After checks pass, the current `main` push publishes `0.0.1-canary.<N>` under npm `@canary` without a Git tag or GitHub Release. The build number is the larger of the workflow run number and one more than the highest published canary number, including older version lines. A push to a tag never starts this workflow.
+
+Manual runs share one queue from version planning through approval, soak and release. Finish or cancel an abandoned manual run before starting another promotion. Canaries publish in a separate queue and can proceed during the soak. Standalone CI and the checks called by the publish workflow run independently.
+
+**First promotion after the canary migration.** Choose `minor` for `0.11.0-beta.1` or a later version. The old `0.10.2-canary.*` builds sort above `0.10.2-beta.*` and can satisfy a beta caret range on that base. Planning rejects a base already used for a published canary. Normal patch bumps resume after the first stable promotion.
 
 ## Before the first promotion
 
@@ -14,8 +20,8 @@ Use [Publish Clusterio Asset Library](../.github/workflows/publish.yml) on `main
 From a clean checkout with Node 24 and pnpm, run `pnpm install --frozen-lockfile` and `pnpm run release:prepare`. The package job writes the tested archive and manifest to `dist/asset-library/`. To check a local repack, use a fresh output folder for each version.
 
 ```sh
-node ci/promote.mjs repack v0.10.2-beta.1 dist/asset-library dist/check-beta
-node ci/promote.mjs repack v0.10.2 dist/asset-library dist/check-production
+node ci/promote.mjs repack v0.11.0-beta.1 dist/asset-library dist/check-beta
+node ci/promote.mjs repack v0.11.0 dist/asset-library dist/check-production
 ```
 
 ## Promote a release
@@ -27,6 +33,8 @@ node ci/promote.mjs repack v0.10.2 dist/asset-library dist/check-production
 
 ## Recover an interrupted run
 
-Open the original run and choose **Re-run failed jobs**. The npm job polls public metadata for up to eight minutes after submission. A matching version, channel and checksums allow it to resume without a second upload. Investigate any conflicting version or tag before proceeding.
+For a canary, check the commit first. If `main` has advanced, the older run refuses to publish. Follow the newer push instead. For a stale promotion plan or a beta version claimed by another run, investigate the conflicting version, then start a new dispatch so planning reads the registry and tags again. Retrying a failed publish job would reuse the old plan.
+
+For a current candidate, open the original run and choose **Re-run failed jobs**. The npm job polls public metadata for up to eight minutes after submission. A matching promotion version, channel and checksums allow it to resume without a second upload. A canary retry can select a higher build number if the prior upload is already visible.
 
 If only the GitHub job failed, retry that job while the retained archive is available. It resumes a matching draft and checks the attachment size and digest. If the candidate expires before production, start a new candidate and repeat beta verification and approval. Never move a release tag or replace a published version with different bytes.

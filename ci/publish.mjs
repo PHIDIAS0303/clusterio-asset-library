@@ -14,8 +14,8 @@ export function checkPromotionContext(context, tag) {
   assert.equal(context.GITHUB_REPOSITORY, repo);
   assert.equal(context.GITHUB_REF, "refs/heads/main");
   if (channel === "canary") {
-    assert.ok(context.GITHUB_EVENT_NAME === "push" || context.GITHUB_EVENT_NAME === "workflow_dispatch",
-      "Canary publish requires push or workflow_dispatch on main");
+    assert.equal(context.GITHUB_EVENT_NAME, "push", "Canary publish requires a push to main");
+    assert.match(tag, /^v0\.0\.1-canary\.[1-9]\d*$/, "Canaries must use the isolated version line");
   } else {
     assert.equal(context.GITHUB_EVENT_NAME, "workflow_dispatch");
   }

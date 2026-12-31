@@ -108,10 +108,17 @@ test("only main dispatch can promote the tested artifact through both approvals"
     assert.deepEqual(job.permissions ?? ci.permissions, {contents: "read"});
   }
   assert.equal(Object.keys(jobs).length, 9);
-  assert.equal(workflow.concurrency, undefined, "Workflow-level concurrency must not block canary behind approve-beta");
-  for (const name of ["publish-canary", "publish-beta", "publish-production"]) {
-    assert.deepEqual(jobs[name].concurrency, {group: "asset-library-npm-publish", "cancel-in-progress": false});
-  }
+  // Standalone CI and publish's reusable checks run on the same ref and event.
+  assert.notEqual(ci.name, workflow.name);
+  assert.equal(ci.concurrency.group, "checks-" + ["github.workflow", "github.event_name", "github.ref"].map(expression).join("-"));
+  // Only dispatches share a lock across planning, approval, soak and promotion.
+  // A push can check its own commit while a promotion waits for approval.
+  const queue = group => ({group, queue: "max", "cancel-in-progress": false});
+  assert.deepEqual(workflow.concurrency, queue(expression(
+    "github.event_name == 'workflow_dispatch' && 'asset-library-npm' || format('asset-library-checks-{0}', github.run_id)")));
+  assert.deepEqual(jobs["publish-canary"].concurrency, queue("asset-library-npm-publish-canary"));
+  assert.equal(jobs["publish-beta"].concurrency, undefined);
+  assert.equal(jobs["publish-production"].concurrency, undefined);
   const artifact = job => job.steps.find(step => step.uses?.startsWith("actions/download-artifact@")).with["artifact-ids"];
   assert.equal(artifact(jobs["publish-canary"]), expression("needs.checks.outputs.artifact_id"));
   for (const channel of ["beta", "production"]) {
@@ -148,9 +155,15 @@ test("promotion helpers validate versions, increment betas, and require main wor
   assert.equal(nextCanaryVersion(["0.10.1"], [], 42), "0.0.1-canary.42");
   assert.equal(nextCanaryVersion(["0.10.1", "0.0.1-canary.50"], [], 42), "0.0.1-canary.51");
   assert.equal(nextCanaryVersion(["0.10.1", "0.10.2-canary.44"], [], 42), "0.0.1-canary.45");
+  const migrated = ["0.10.1", "0.10.2-canary.44", "0.0.1-canary.45"];
+  assert.throws(() => nextBetaVersion("0.10.2", migrated), /canary.*minor/);
+  assert.equal(nextBetaVersion("0.11.0", migrated), "0.11.0-beta.1");
+  assert.equal(nextBetaVersion("0.11.1", [...migrated, "0.11.0"]), "0.11.1-beta.1");
   assert.throws(() => nextStableVersion("preminor", ["0.10.1"], []));
   assert.equal(checkPromotionContext(context, "v0.10.2-beta.1"), "v0.10.2-beta.1");
   assert.equal(checkPromotionContext({...context, GITHUB_EVENT_NAME: "push"}, "v0.0.1-canary.42"), "v0.0.1-canary.42");
+  assert.throws(() => checkPromotionContext(context, "v0.0.1-canary.42"));
+  assert.throws(() => checkPromotionContext({...context, GITHUB_EVENT_NAME: "push"}, "v0.10.2-canary.45"));
   for (const patch of [
     {GITHUB_EVENT_NAME: "push"}, {GITHUB_EVENT_NAME: "pull_request"}, {GITHUB_EVENT_NAME: "workflow_run"},
     {GITHUB_REF: "refs/tags/" + tag},
