@@ -7,11 +7,43 @@ import {inspect, normalizeGzip, releaseTag, verifyRelease} from "./release.mjs";
 
 const packageName = "@solarcloud7/clusterio-asset-library";
 const stableVersion = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/;
+const bumpKinds = new Set(["patch", "minor", "major"]);
 
 export function parseStableVersion(raw) {
   const version = String(raw ?? "").trim().replace(/^v/, "");
   assert.ok(stableVersion.test(version), `Expected a stable semantic version like 0.10.2, got ${JSON.stringify(raw)}`);
   return version;
+}
+
+function compareStable(a, b) {
+  const pa = a.split(".").map(Number);
+  const pb = b.split(".").map(Number);
+  for (let i = 0; i < 3; i++) if (pa[i] !== pb[i]) return pa[i] - pb[i];
+  return 0;
+}
+
+export function latestStableVersion(publishedVersions = [], existingTags = [], fallbackVersion = "0.0.0") {
+  const stables = [];
+  for (const raw of [...publishedVersions, ...existingTags.map(t => t.replace(/^v/, ""))]) {
+    if (stableVersion.test(raw)) stables.push(raw);
+  }
+  if (!stables.length) return parseStableVersion(fallbackVersion);
+  stables.sort(compareStable);
+  return stables.at(-1);
+}
+
+export function nextStableVersion(bump, publishedVersions = [], existingTags = [], fallbackVersion = "0.0.0") {
+  assert.ok(bumpKinds.has(bump), `Expected bump kind patch, minor or major, got ${JSON.stringify(bump)}`);
+  const [major, minor, patch] = latestStableVersion(publishedVersions, existingTags, fallbackVersion).split(".").map(Number);
+  if (bump === "major") return `${major + 1}.0.0`;
+  if (bump === "minor") return `${major}.${minor + 1}.0`;
+  return `${major}.${minor}.${patch + 1}`;
+}
+
+export function resolveTargetVersion({bump = "patch", version = ""} = {}, publishedVersions = [], existingTags = [], fallbackVersion = "0.0.0") {
+  const override = String(version ?? "").trim();
+  if (override) return parseStableVersion(override);
+  return nextStableVersion(bump, publishedVersions, existingTags, fallbackVersion);
 }
 
 export function nextBetaVersion(baseVersion, publishedVersions = [], existingTags = []) {
@@ -80,10 +112,15 @@ function listGitTags() {
 if (import.meta.main) {
   const [command, ...args] = process.argv.slice(2);
   if (command === "resolve") {
-    const base = parseStableVersion(args[0]);
+    const [arg0, arg1] = args;
+    const isBump = bumpKinds.has(arg0);
     const npmVersions = await fetchNpmVersions();
+    const gitTags = listGitTags();
+    const base = isBump
+      ? resolveTargetVersion({bump: arg0, version: arg1 ?? ""}, npmVersions, gitTags)
+      : parseStableVersion(arg0);
     assert.ok(!npmVersions.includes(base), `${packageName}@${base} is already published on npm`);
-    const betaVersion = nextBetaVersion(base, npmVersions, listGitTags());
+    const betaVersion = nextBetaVersion(base, npmVersions, gitTags);
     const outputs = [
       `base_version=${base}`,
       `beta_version=${betaVersion}`,

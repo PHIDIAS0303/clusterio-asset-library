@@ -20,7 +20,7 @@ node ci/promote.mjs repack v0.10.2 dist/asset-library dist/check-production
 
 ## Promote a release
 
-1. Confirm the reviewed commit on `main`. In Actions, run **Publish Clusterio Asset Library** from `main` with the intended stable version, for example `0.10.2`. The workflow runs [CI](../.github/workflows/ci.yml) once, retains the package artifact for 30 days and selects the next unused beta number from npm and Git tags.
+1. Confirm the reviewed commit on `main`. In Actions, run **Publish Clusterio Asset Library** from `main` and choose `patch`, `minor`, or `major` (or supply an optional explicit stable `version` override). The workflow runs [CI](../.github/workflows/ci.yml) once, retains the package artifact for 30 days, resolves the next stable version from npm and Git tags, and selects the next unused beta number.
 2. Review the commit, checks and version before approving **approve-beta**. The npm job verifies the downloaded candidate against its manifest, updates the version in the packaged `package.json`, validates the archive and publishes with provenance under `beta`. A separate job verifies npm and attaches that archive to a GitHub prerelease.
 3. Install that exact beta on a development or staging cluster. Verify the affected consumer workflows and record the result. If the candidate needs changes, reject the pending promotion and start a new run after review.
 4. After the soak, approve **approve-production** on the same run. Production downloads the same CI artifact by ID, sets the stable version and publishes under `latest`. The GitHub release job attaches the verified stable tarball. The npm jobs alone receive OIDC permission. The GitHub release jobs alone can write repository contents.

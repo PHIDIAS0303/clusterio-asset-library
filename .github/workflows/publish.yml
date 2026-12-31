@@ -3,9 +3,19 @@ name: Publish Clusterio Asset Library
 on:
   workflow_dispatch:
     inputs:
-      version:
-        description: "Target stable release version (e.g. 0.10.2) — promotes beta then production"
+      bump:
+        description: "Semver increment from latest published stable release"
         required: true
+        default: "patch"
+        type: choice
+        options:
+          - patch
+          - minor
+          - major
+      version:
+        description: "Optional explicit stable version override (e.g. 0.11.0; leave blank to use bump)"
+        required: false
+        default: ""
         type: string
 
 permissions:
@@ -49,8 +59,9 @@ jobs:
       - name: Resolve next beta and production tags
         id: resolve
         env:
+          TARGET_BUMP: ${{ inputs.bump }}
           TARGET_VERSION: ${{ inputs.version }}
-        run: node ci/promote.mjs resolve "$TARGET_VERSION"
+        run: node ci/promote.mjs resolve "$TARGET_BUMP" "$TARGET_VERSION"
 
   approve-beta:
     needs: plan-promotion
