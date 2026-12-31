@@ -218,10 +218,15 @@ Resource queries still use `getNaturalPictures`. Original and region requests ke
 
 ## Plants
 
-Plant rendering is experimental. It produces a still image at a local pixel origin with no wind.
-An intact recipe and readable color layers can still differ from a game screenshot at texture
-boundaries. Frame timing, the alignment of the subject and the game's texture atlas can affect
-which pixels are sampled. `complete` describes coverage of the requested inputs and effects.
+Plant rendering is experimental. It draws wind-free stills of juvenile and mature `tree-plant`,
+`yumako-tree` and `jellystem` at a local pixel origin. The same observation and source bytes
+produce the same layers offline and through a pinned service snapshot.
+
+Even a complete result can differ visibly from a Factorio screenshot. The game can sample a
+neighboring row of a trunk or canopy when it packs the same artwork into a different texture
+atlas. On growing plants, subpixel alignment can also change which pixels are averaged or
+revealed. The renderer uses a fixed local sampling grid. `complete` describes coverage of the
+requested inputs and effects. It does not certify a pixel match to a game frame.
 
 Use `plantPicture` to select the inputs for one plant and `renderPlant` to draw its color layers.
 The caller supplies an observation from the same pack as the prototype. Subtract the sample tick
@@ -418,9 +423,10 @@ supported crane pose input yet. Keep `unsupported-crane-geometry` even if the
 base is visible. A primary overlay still needs the assigned recipe's primary
 color. Leave `recipeAssigned` unset when the recipe was never observed.
 
-Plants return `unsupported-growth-stage` and resources with fluid products
-return `unsupported-fluid-stage`. An animation step cannot establish growth or
-depletion. For a ghost, leave the artwork out until an isolated game capture
+`machinePicture` returns `unsupported-growth-stage` for plants and
+`unsupported-fluid-stage` for resources with fluid products. An animation step
+cannot establish growth or depletion. Use the [plant renderer](#plants) for
+observed plants. For a ghost, leave the artwork out until an isolated game capture
 verifies the treatment of shadows, working visuals, tint and blending. Do not
 recolor the built machine as a substitute.
 
