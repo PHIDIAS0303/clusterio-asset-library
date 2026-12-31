@@ -94,6 +94,8 @@ const layers = pipes[0].pictures[pipePicture({north: true, east: false, south: t
 
 Atlas says which connections are in use. The library returns the picture with the right pipe ends and covers. `drawingOrder` then sorts the layers of the whole map from back to front.
 
+Supply the tank's measured fluid amount as `observedAmount`, or `undefined` if unknown. This example requires a complete picture before drawing.
+
 ```js
 import {drawingOrder} from "@solarcloud7/clusterio-asset-library/machines";
 

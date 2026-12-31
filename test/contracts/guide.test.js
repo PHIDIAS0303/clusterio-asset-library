@@ -120,8 +120,8 @@ test("the example for belts and pipes draws them from the game's own sheets", as
 test("the example for a tank beside pipes covers the open side and draws from back to front", async t => {
   const [, example] = await examples("consumers/atlas.md"), draw = t.mock.fn(), snapshot = await openBelts(t);
   const {rows: [{pictures: {cross: layers}}]} = await snapshot.getPipes();
-  // One pipe is on the northern connection of the tank. The other one is south of it.
-  await run(example, {snapshot, draw, parts: [], x: 10, y: 20, pipes: [{x: 9, y: 22, layers}, {x: 9, y: 18, layers}],
+  // The tank is empty. One pipe is on its northern connection. The other one is south of it.
+  await run(example, {snapshot, draw, parts: [], observedAmount: 0, x: 10, y: 20, pipes: [{x: 9, y: 22, layers}, {x: 9, y: 18, layers}],
     pipeAt: (x, y) => x === 9 && y === 18});
   assert.deepEqual(draw.mock.calls.map(({arguments: [, {left}, {x, y}]}) => [x, y, left]), [[9, 18, layers[0].region.left], [10, 20, 0], [12, 21, 1], [9, 22, layers[0].region.left]]);
 });
