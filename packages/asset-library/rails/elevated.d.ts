@@ -44,6 +44,18 @@ export type Transition<T> = {type: "rail-support"; object: T[]} | {
 };
 
 export function transitionDirection(type: TransitionType, direction: number): number | undefined;
+export interface SupportFrame {
+  /** Tightly packed, row-major RGBA. */
+  data: Uint8Array | Uint8ClampedArray;
+  width: number;
+  height: number;
+  /** Integer top-left offset in pixels from the grid-aligned support centre. */
+  x: number;
+  y: number;
+}
+/** Sample the top left of each 2 × 2 block of a composed 64 px/tile support.
+ * Returns a new 32 px/tile frame, or undefined if no sample lies in this crop. */
+export function sampleRailSupport(frame: SupportFrame): (SupportFrame & {data: Uint8Array}) | undefined;
 /** Prepare a canonical direction. Each segment strip must resolve to one frame handle. */
 export function deckPictures<T>(type: DeckType, direction: number, prototype: Sheet,
   frame: (sprite: Sheet, column1: number, count: number) => T[]): Deck<T>;

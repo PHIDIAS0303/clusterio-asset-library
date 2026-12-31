@@ -23,6 +23,27 @@ export function transitionDirection(type, direction) {
   if (type === "rail-ramp" && direction % 4 === 0) return direction;
 }
 
+// 64 to 32 px/tile for a composed support. The grid starts at the entity
+// centre, so an odd crop origin skips the first column or row.
+export function sampleRailSupport({data, width, height, x, y}) {
+  const type = Object.prototype.toString.call(data);
+  requireLayout([width, height, x, y].every(Number.isSafeInteger) && width > 0 && height > 0 &&
+    ArrayBuffer.isView(data) && (type === "[object Uint8Array]" || type === "[object Uint8ClampedArray]") &&
+    data.byteLength === 4 * width * height, "native support pixels");
+  const dx = x & 1, dy = y & 1;
+  const w = Math.ceil((width - dx) / 2), h = Math.ceil((height - dy) / 2);
+  if (!w || !h) return;
+  const pixels = new Uint8Array(4 * w * h);
+  let out = 0;
+  for (let row = dy; row < height; row += 2) {
+    for (let col = dx; col < width; col += 2) {
+      const start = (row * width + col) * 4;
+      for (let c = 0; c < 4; c++) pixels[out++] = data[start + c];
+    }
+  }
+  return {data: pixels, width: w, height: h, x: (x + dx) / 2, y: (y + dy) / 2};
+}
+
 // 'frame' maps a sheet and one-based spatial column to the consumer's
 // reusable frames. These columns are segments, never random variations.
 export function deckPictures(type, direction, prototype, frame) {

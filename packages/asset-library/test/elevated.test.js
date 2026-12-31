@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 import {
-  deckPictures, elevatedRuleVersion, fenceSections, rampFenceEnd, selectDeck,
+  deckPictures, elevatedRuleVersion, fenceSections, rampFenceEnd, sampleRailSupport, selectDeck,
   selectTransition, transitionDirection, transitionPictures,
 } from "@solarcloud7/clusterio-asset-library/rails/elevated";
 
@@ -168,5 +168,42 @@ test("support heading folds at eight, has no ends and omits cast shadows", async
     });
     assert.equal(state.ends, undefined);
     assert.deepEqual(selectTransition(state), {object: [d % 8]});
+  }
+});
+
+test("support samples keep the grid aligned to the centre across all headings", async () => {
+  const layers = [{direction_count: 8, back_equals_front: true}];
+  const prototype = {graphics_set: {structure: {layers}}};
+  for (let d = 0; d < 16; d++) {
+    const state = await transitionPictures("rail-support", d, prototype, ({index}) => {
+      // The crop starts on an odd row. Only rows 1 and 3 lie on the grid.
+      const data = new Uint8ClampedArray(4 * 5 * 4 + 1).subarray(1);
+      for (let i = 0; i < 20; i++) data.set([index, i, 201, i === 7 ? 0 : 128], 4 * i);
+      return [[sampleRailSupport({data, width: 5, height: 4, x: -2, y: -3})], []];
+    });
+    const data = new Uint8Array([5, 7, 9, 15, 17, 19].flatMap(i => [d % 8, i, 201, i === 7 ? 0 : 128]));
+    assert.deepEqual(selectTransition(state), {object: [{x: -1, y: -1, width: 3, height: 2, data}]});
+  }
+});
+
+test("support samples take only the top left and preserve the RGBA bytes of a trimmed frame", () => {
+  const data = Uint8Array.from({length: 4 * 3 * 3}, (_, i) => i);
+  const full = sampleRailSupport({data, width: 3, height: 3, x: 0, y: 0});
+  const bytes = new Uint8Array([0, 1, 2, 3, 8, 9, 10, 11, 24, 25, 26, 27, 32, 33, 34, 35]);
+  assert.deepEqual(full, {x: 0, y: 0, width: 2, height: 2, data: bytes});
+  const cropped = sampleRailSupport({data, width: 3, height: 3, x: 3, y: -1});
+  assert.deepEqual(cropped, {x: 2, y: 0, width: 1, height: 1, data: new Uint8Array([16, 17, 18, 19])});
+  data.fill(0);
+  assert.deepEqual(full.data, bytes);
+});
+
+test("support sampling distinguishes a crop between samples from invalid native input", () => {
+  const frame = {data: new Uint8Array(4), width: 1, height: 1, x: 0, y: 0};
+  assert.deepEqual(sampleRailSupport(frame), frame);
+  assert.equal(sampleRailSupport({...frame, x: -1}), undefined);
+  assert.equal(sampleRailSupport({...frame, y: 1}), undefined);
+  for (const change of [{y: undefined}, {x: 0.5}, {y: Infinity}, {width: 0}, {height: 2},
+    {width: -1, height: -1}, {data: new Int8Array(4)}, {data: new Uint32Array(1)}, {data: []}]) {
+    assert.throws(() => sampleRailSupport({...frame, ...change}), RangeError);
   }
 });
