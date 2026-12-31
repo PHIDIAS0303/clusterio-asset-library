@@ -108,6 +108,10 @@ test("only main dispatch can promote the tested artifact through both approvals"
     assert.deepEqual(job.permissions ?? ci.permissions, {contents: "read"});
   }
   assert.equal(Object.keys(jobs).length, 9);
+  assert.equal(workflow.concurrency, undefined, "Workflow-level concurrency must not block canary behind approve-beta");
+  for (const name of ["publish-canary", "publish-beta", "publish-production"]) {
+    assert.deepEqual(jobs[name].concurrency, {group: "asset-library-npm-publish", "cancel-in-progress": false});
+  }
   const artifact = job => job.steps.find(step => step.uses?.startsWith("actions/download-artifact@")).with["artifact-ids"];
   assert.equal(artifact(jobs["publish-canary"]), expression("needs.checks.outputs.artifact_id"));
   for (const channel of ["beta", "production"]) {
@@ -141,11 +145,12 @@ test("promotion helpers validate versions, increment betas, and require main wor
   assert.equal(nextStableVersion("major", ["0.10.1"], ["v0.10.2"]), "1.0.0");
   assert.equal(resolveTargetVersion({bump: "minor", version: ""}, ["0.10.1"], []), "0.11.0");
   assert.equal(resolveTargetVersion({bump: "patch", version: "0.12.0"}, ["0.10.1"], []), "0.12.0");
-  assert.equal(nextCanaryVersion(["0.10.1"], [], 42), "0.10.2-canary.42");
-  assert.equal(nextCanaryVersion(["0.10.1", "0.10.2-canary.50"], [], 42), "0.10.2-canary.51");
+  assert.equal(nextCanaryVersion(["0.10.1"], [], 42), "0.0.1-canary.42");
+  assert.equal(nextCanaryVersion(["0.10.1", "0.0.1-canary.50"], [], 42), "0.0.1-canary.51");
+  assert.equal(nextCanaryVersion(["0.10.1", "0.10.2-canary.44"], [], 42), "0.0.1-canary.45");
   assert.throws(() => nextStableVersion("preminor", ["0.10.1"], []));
   assert.equal(checkPromotionContext(context, "v0.10.2-beta.1"), "v0.10.2-beta.1");
-  assert.equal(checkPromotionContext({...context, GITHUB_EVENT_NAME: "push"}, "v0.10.2-canary.42"), "v0.10.2-canary.42");
+  assert.equal(checkPromotionContext({...context, GITHUB_EVENT_NAME: "push"}, "v0.0.1-canary.42"), "v0.0.1-canary.42");
   for (const patch of [
     {GITHUB_EVENT_NAME: "push"}, {GITHUB_EVENT_NAME: "pull_request"}, {GITHUB_EVENT_NAME: "workflow_run"},
     {GITHUB_REF: "refs/tags/" + tag},
@@ -210,18 +215,36 @@ test("a lost npm response or a late registry update never triggers a second publ
   assert.equal(attempts, 3);
 });
 
+test("canary permits one-time migration from legacy nextPatch-canary to higher 0.0.1-canary", () => {
+  const legacyState = metadata();
+  legacyState["asset-library"]["dist-tags"].canary = "0.10.2-canary.44";
+  assert.equal(nextStep({...release, channel: "canary", version: "0.0.1-canary.45"}, legacyState), "publish");
+  assert.throws(() => nextStep({...release, channel: "canary", version: "0.0.1-canary.44"}, legacyState), /downgrade/);
+  assert.throws(() => nextStep({...release, channel: "canary", version: "0.0.1-canary.40"}, legacyState), /downgrade/);
+
+  const migratedState = metadata();
+  migratedState["asset-library"]["dist-tags"].canary = "0.0.1-canary.45";
+  assert.equal(nextStep({...release, channel: "canary", version: "0.0.1-canary.46"}, migratedState), "publish");
+  assert.throws(() => nextStep({...release, channel: "canary", version: "0.0.1-canary.45"}, migratedState), /downgrade/);
+  assert.throws(() => nextStep({...release, channel: "canary", version: "0.0.1-canary.44"}, migratedState), /downgrade/);
+});
+
 test("a promotion checks main history and refuses an existing tag on another commit", () => {
-  const check = ({head = context.GITHUB_SHA, existing, ancestor = true}) =>
-    checkCandidate(tag, context, (...args) => {
+  const check = ({head = context.GITHUB_SHA, main = context.GITHUB_SHA, existing, ancestor = true, targetTag = tag}) =>
+    checkCandidate(targetTag, context, (...args) => {
       const command = args.join(" ");
       if (command === "rev-parse HEAD") return head;
-      if (command === "tag --list " + tag) return existing ? tag : "";
-      if (command === "rev-parse --verify refs/tags/" + tag + "^{commit}") return existing;
+      if (command === "rev-parse origin/main") return main;
+      if (command === "tag --list " + targetTag) return existing ? targetTag : "";
+      if (command === "rev-parse --verify refs/tags/" + targetTag + "^{commit}") return existing;
       assert.equal(command, "merge-base --is-ancestor " + context.GITHUB_SHA + " origin/main");
       assert.ok(ancestor);
     });
   check({});
+  check({main: "newer-main"});
   check({existing: context.GITHUB_SHA});
+  check({targetTag: "v0.0.1-canary.45", main: context.GITHUB_SHA});
+  assert.throws(() => check({targetTag: "v0.0.1-canary.45", main: "newer-main"}), /stale canary/);
   for (const change of [{head: "moved"}, {existing: "other"}, {ancestor: false}]) assert.throws(() => check(change));
 });
 

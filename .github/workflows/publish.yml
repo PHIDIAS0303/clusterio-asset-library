@@ -23,11 +23,6 @@ on:
 permissions:
   contents: read
 
-# Serialize version checks and changes to npm distribution tags.
-concurrency:
-  group: asset-library-npm
-  cancel-in-progress: false
-
 jobs:
   checks:
     if: >-
@@ -41,6 +36,9 @@ jobs:
       github.repository == 'solarcloud7/clusterio-asset-library' &&
       github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: checks
+    concurrency:
+      group: asset-library-npm-publish
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: npm-publish
@@ -112,6 +110,9 @@ jobs:
 
   publish-beta:
     needs: [checks, plan-promotion, approve-beta]
+    concurrency:
+      group: asset-library-npm-publish
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: npm-publish
@@ -179,6 +180,9 @@ jobs:
 
   publish-production:
     needs: [checks, plan-promotion, approve-production]
+    concurrency:
+      group: asset-library-npm-publish
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: npm-publish
