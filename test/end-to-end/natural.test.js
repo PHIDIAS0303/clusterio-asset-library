@@ -508,6 +508,7 @@ test("plant batches preserve observations and reject contradictory growth recipe
     rows => { rows[0].growth.progressExponent = 2; },
     rows => { rows[0].inputs = rows[1].inputs; },
     rows => { rows[0].excluded.push({path: "variations[0].leaves", reason: "leafless"}); },
+    rows => { rows[0].excluded.push({path: "variations[0].leaves", reason: "unrecognized"}); },
     rows => { Object.assign(rows[2], {complete: true, gaps: []}); },
     rows => { Object.assign(rows[3], {complete: true, gaps: []}); },
   ]) {

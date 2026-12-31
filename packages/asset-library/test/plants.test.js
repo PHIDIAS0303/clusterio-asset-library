@@ -33,6 +33,7 @@ test("growth uses the same spatial cell throughout a plant's life, including spl
 
 test("only the caller supplies observed plant state, never default to mature", async () => {
   const p = plant();
+  assert.equal(plantPicture(undefined, age(0)).gaps[0].reason, "unsupported-type");
   for (const state of [{}, {...age(0), graphicsVariation: null}, age(undefined), age(NaN), age(1.5), age(101),
     {...age(1), x: 5}, {...age(1), treeColorIndex: 0}, {...age(1), treeGrayStageIndex: 16}]) {
     const result = plantPicture(p, state);
@@ -227,6 +228,10 @@ test("incomplete observations and unverified effects remain explicit through ren
   for (const [change, reason] of [
     [p => { p.variations = []; }, "unsupported-layout"],
     [p => { p.pictures = []; }, "unsupported-layout"],
+    [p => { p.variations[0] = null; }, "missing-part"],
+    [p => { p.growth_ticks = 0; }, "invalid-growth"],
+    [p => { delete p.variations[0].shadow; }, "unsupported-layout"],
+    [p => { p.variations[0].trunk.line_length = 2; }, "unsupported-layout"],
     [p => { delete p.variations[0].trunk; }, "missing-part"],
     [p => { p.growth_variations[0].trunk_alpha.shift = [1, 1]; }, "invalid-geometry"],
     [p => { p.growth_variations[0].progress_exponent = 0; }, "invalid-growth"],
@@ -297,6 +302,24 @@ test("a blank sprite or a truncated list of inputs cannot produce a ready pictur
       assert.ok(broken.gaps.some(g => g.part === removed.part));
     }
   }
+});
+
+test("a stale recipe cannot silently substitute a different growth tick or a leafless stage", async () => {
+  const picture = plantPicture(plant(), age(0));
+  const read = () => assert.fail("a contradictory picture should not read textures");
+  for (const [state, reason] of [[undefined, "missing-growth-time"], [age(1), "invalid-growth-time"],
+    [age(undefined), "missing-growth-time"], [{...age(0), treeStageIndex: null}, "missing-tree-stage"],
+    [{...age(0), treeStageIndex: 2}, "invalid-tree-stage"]]) {
+    const result = await renderPlant({...picture, state}, read);
+    assert.equal(result.complete, false);
+    assert.equal(result.gaps[0].reason, reason);
+    assert.deepEqual(result.layers, []);
+  }
+  const blank = plant();
+  delete blank.variations[0].trunk;
+  const selected = plantPicture(blank, {...age(0), treeStageIndex: null});
+  assert.equal(selected.inputs.length, 0);
+  assert.deepEqual(await renderPlant(selected, read), {complete: false, layers: [], gaps: selected.gaps});
 });
 
 test("losing the gray stage cannot turn a leaf tint into a complete rendering", async () => {

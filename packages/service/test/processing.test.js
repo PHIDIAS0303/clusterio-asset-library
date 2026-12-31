@@ -145,6 +145,20 @@ test("profiled PNG crops keep source and display values separate across cache re
   }
 });
 
+test("native source crops preserve a palette's channels even under transparent pixels", async t => {
+  const {store, layer} = await setup(t);
+  const data = Buffer.from([215, 91, 31, 0, 76, 125, 71, 14, 13, 57, 23, 150, 250, 215, 70, 255]);
+  const png = await sharp(data, {raw: {width: 2, height: 2, channels: 4}}).png({palette: true}).toBuffer();
+  assert.ok(png.includes("tRNS"));
+  const entry = await store.put(await stage(store.root, Readable.from([png])));
+  entry.png = {width: 2, height: 2};
+  const engine = processor(store);
+  const result = await engine.prepare({...layer, entry, sourcePixels: true, tint: [1, 1, 1, 1],
+    region: {left: 0, top: 0, width: 2, height: 1}});
+  const crop = PNG.sync.read(await engine.readPrepared(result.sha256));
+  assert.deepEqual(crop.data, PNG.sync.read(png).data.subarray(0, 8));
+});
+
 test("completed icons match the exporter and decode identically in every client", async t => {
   const {store} = await setup(t);
   const deep = deepTile(48);

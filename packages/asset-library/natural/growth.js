@@ -1,5 +1,5 @@
 import {paintPlant} from "./plant-pixels.js";
-import {plantMaps, plantParts, validGrowth} from "./plants.js";
+import {plantMaps, plantParts, plantStage, validGrowth} from "./plants.js";
 
 function rgba(data, width, height) {
   // A texture cache can live in a different frame with its own constructors.
@@ -69,6 +69,15 @@ export async function renderPlant(picture, sources) {
       if (!gaps.length) gaps.push({part: "plant", field: "inputs", reason: "unsupported-layout"});
       return {complete: false, layers: [], gaps};
     }
+    // A serialized selection must still describe the observation being drawn.
+    const {ticksUntilGrown, treeStageIndex} = picture.state ?? {};
+    if (ticksUntilGrown !== growth.ticksUntilGrown) {
+      gaps.push({part: "plant", field: "ticksUntilGrown", reason: ticksUntilGrown == null ? "missing-growth-time" : "invalid-growth-time"});
+    }
+    if (plantStage(treeStageIndex, growth.leafFrames) !== (leafy ? "leaves" : "leafless")) {
+      gaps.push({part: "leaves", field: "treeStageIndex", reason: treeStageIndex == null ? "missing-tree-stage" : "invalid-tree-stage"});
+    }
+    if (gaps.length) return {complete: false, layers: [], gaps};
   }
   if (!inputs.length) return {complete: false, layers: [], gaps};
   const gray = picture.state?.treeGrayStageIndex;

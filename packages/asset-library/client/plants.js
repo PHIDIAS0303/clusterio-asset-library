@@ -1,4 +1,4 @@
-import {aligned, plantFields, plantMaps, plantParts, validGrowth} from "../natural/plants.js";
+import {aligned, plantFields, plantMaps, plantParts, plantStage, validGrowth} from "../natural/plants.js";
 import {positive, record, uint} from "../natural/sheet.js";
 import {sha} from "./transport.js";
 
@@ -39,10 +39,9 @@ export function plantAnswer(row, query, originals) {
   if (growth === null) return !complete && !inputs.length;
   const {graphicsVariation, ticksUntilGrown: left, treeStageIndex: stage, treeColorIndex: color, treeGrayStageIndex: gray} = state;
   if (!validGrowth(growth) || !positive(graphicsVariation) || growth.ticksUntilGrown !== left) return false;
-  const leafy = positive(stage) && stage <= growth.leafFrames;
-  const bare = stage === growth.leafFrames + 1;
-  if (bare !== excluded.some(e => e.reason === "leafless") || complete && !leafy && !bare) return false;
-  const wanted = plantParts(left > 0, leafy);
+  const foliage = plantStage(stage, growth.leafFrames);
+  if ((foliage === "leafless") !== excluded.some(e => e.reason === "leafless") || complete && !foliage) return false;
+  const wanted = plantParts(left > 0, foliage === "leaves");
   if (complete && inputs.length !== wanted.length) return false;
   let previous = -1, cell;
   for (const input of inputs) {

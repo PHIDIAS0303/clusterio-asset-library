@@ -10,6 +10,11 @@ export function plantParts(growing, leafy) {
   return growing ? ["mound", ...parts, ...(leafy ? plantMaps : stemMaps)] : parts;
 }
 
+export function plantStage(index, frames) {
+  if (positive(index) && index <= frames) return "leaves";
+  if (index === frames + 1) return "leafless";
+}
+
 export function validGrowth(growth) {
   return record(growth) && Number.isSafeInteger(growth.growthTicks) && growth.growthTicks > 0 &&
     Number.isSafeInteger(growth.ticksUntilGrown) && growth.ticksUntilGrown <= growth.growthTicks &&
@@ -117,10 +122,9 @@ export function plantPicture(prototype, state = {}) {
     } else inputs.push({part: "mound", path: "growth_mounds[0]", ...first});
   }
   add("trunk", path + ".trunk", choice.trunk);
-  const knownStage = positive(stage) && stage <= frames + 1;
-  const leafy = knownStage && stage <= frames;
-  if (!knownStage) gap("leaves", "treeStageIndex", stage == null ? "missing-tree-stage" : "invalid-tree-stage");
-  else if (!leafy) excluded.push({path: path + ".leaves", reason: "leafless"});
+  const foliage = plantStage(stage, frames);
+  if (!foliage) gap("leaves", "treeStageIndex", stage == null ? "missing-tree-stage" : "invalid-tree-stage");
+  else if (foliage === "leafless") excluded.push({path: path + ".leaves", reason: "leafless"});
   else {
     const base = paletteColor(prototype.colors, color, gap);
     if (!uint(gray) || gray > 15) gap("leaves", "treeGrayStageIndex", gray == null ? "missing-gray-stage" : "invalid-gray-stage");
@@ -128,7 +132,7 @@ export function plantPicture(prototype, state = {}) {
   }
   if (young) {
     const prefix = "growth_variations[" + i + "].";
-    for (const field of leafy ? plantMaps : stemMaps) add(field, prefix + field, map[field]);
+    for (const field of foliage === "leaves" ? plantMaps : stemMaps) add(field, prefix + field, map[field]);
     for (const field of ["shadow_warp", "shadow_alpha"]) {
       if (map[field] != null) excluded.push({path: prefix + field, reason: "shadow"});
     }
