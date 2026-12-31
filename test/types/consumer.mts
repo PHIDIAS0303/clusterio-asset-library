@@ -243,7 +243,8 @@ export async function besidePipe(prototype: Record<string, unknown>, state: Conn
   return {png, scene: parts.sort(drawingOrder), source: layers[0].source.path};
 }
 
-import {naturalPicture, type NaturalState, type NaturalGapReason} from "@solarcloud7/clusterio-asset-library/natural";
+import {naturalPicture, treePicture, type NaturalState, type NaturalGapReason, type TreeState,
+  type TreeGapReason} from "@solarcloud7/clusterio-asset-library/natural";
 export async function deposit(prototype: Record<string, unknown>, state: NaturalState) {
   const picture = naturalPicture(prototype, state);
   if (!picture.complete) {
@@ -263,6 +264,26 @@ export async function deposit(prototype: Record<string, unknown>, state: Natural
   const {region, source, randomizeVisualPosition} = answer.layers[0];
   const pieces = await snapshot.batch([{kind: "region", path: source.path, sha256: source.sha256, region}]);
   return {pieces, randomizeVisualPosition};
+}
+
+export async function pinnedTree(snapshot: import("@solarcloud7/clusterio-asset-library").ServiceSnapshot, state: TreeState) {
+  if (!snapshot.getTreePictures) return;
+  const [tree] = await snapshot.getTreePictures([{type: "tree", name: "sapling", state}]);
+  if (!tree.complete) return tree.gaps;
+  return Promise.all(tree.layers.map(layer => layer.image.toPNG()));
+}
+
+export function treeSources(prototype: Record<string, unknown>, state: TreeState) {
+  const picture = treePicture(prototype, state);
+  const gaps: TreeGapReason[] = picture.gaps.map(gap => gap.reason);
+  const leaves = picture.layers.find(layer => layer.part === "leaves");
+  // @ts-expect-error Unresolved tree colors must be checked before drawing.
+  if (leaves) leaves.tint.map(channel => channel * 255);
+  // @ts-expect-error World placement is not tree state.
+  treePicture(prototype, {graphicsVariation: 1, x: 0});
+  // @ts-expect-error Deposits and trees have different observations.
+  treePicture(prototype, {amount: 25});
+  return {source: leaves?.region, gaps, excluded: picture.excluded};
 }
 
 import {beltFrame, beltParts} from "@solarcloud7/clusterio-asset-library/belts";

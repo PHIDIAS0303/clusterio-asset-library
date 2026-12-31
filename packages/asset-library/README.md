@@ -159,6 +159,58 @@ step establishes the phase of bubbles or smoke. A service with only solid ore su
 `unsupported-fluid-stage` for wells. Pass `{wells: false}` as the third argument to `naturalPicture`
 to reproduce that behavior offline.
 
+## Nauvis trees
+
+Use `treePicture` for static, dry-land artwork. Supply a tree prototype and observations from the
+same pack. The selector preserves the native source rectangles, scale and shift in tiles of each
+part. The caller owns placement and applies each part's normalized RGBA tint.
+
+```js
+import {treePicture} from "@solarcloud7/clusterio-asset-library/natural";
+
+const state = {graphicsVariation: 2, treeStageIndex: 3, treeColorIndex: 1, treeGrayStageIndex: 0};
+const picture = treePicture(prototype, state);
+for (const {part, field, reason} of picture.gaps) console.warn(part, field, reason);
+for (const {part, filename, region, tint} of picture.layers) {
+  console.log(part, filename, region, tint === null ? "color unresolved" : tint);
+}
+```
+
+- For the 15 layered Nauvis types, `graphicsVariation` selects a one-based entry in `variations`.
+  The trunk comes first. The first three `treeStageIndex` values select the leaves from left to
+  right. Stage 4 returns the trunk alone and records the leafless state in `excluded`. A missing
+  stage leaves the trunk usable with a gap.
+- A leaf cell needs a one-based `treeColorIndex` in this prototype's `colors` and a
+  `treeGrayStageIndex` from 0 through 15. Gray stages move the hue toward 44 degrees along the
+  shorter arc and reduce saturation to half at stage 15. Only the leaves receive this adjustment.
+  An unresolved color leaves the cell available with `tint: null` and `complete: false`.
+- The five dry and dead types select one entry in `pictures` using only `graphicsVariation`.
+  Both layouts require an observed variation. Shadows, normal maps and water reflections are
+  outside the static color layers. Unsupported layouts and effects produce gaps.
+
+The optional `getTreePictures` method on a pinned service snapshot also validates the source files
+and bounds. It returns rows in request order, including repeated names with different states. Each
+layer has a lazy `image` of the whole original. Use `batch` to fetch untinted cells. The same cell
+can be reused across palette and gray stages.
+
+```js
+if (snapshot.getTreePictures) {
+  const [tree] = await snapshot.getTreePictures([{type: "tree", name: prototype.name, state}]);
+  if (tree.complete) {
+    const cells = await snapshot.batch(tree.layers.map(({source, region}) => ({
+      kind: "region", path: source.path, sha256: source.sha256, region,
+    })));
+    for (const [i, cell] of cells.entries()) {
+      if (cell.gaps.length) console.warn(cell.gaps);
+      else console.log(cell.layers[0].image, tree.layers[i].tint);
+    }
+  } else console.warn(tree.gaps);
+}
+```
+
+A client connected to an older service receives `INCOMPATIBLE_SERVICE` for the tree request.
+Resource queries still use `getNaturalPictures`. Original and region requests keep their existing behavior.
+
 ## Errors, missing artwork and tests
 
 Each error of a connection has a stable `code`, such as `SELECTION_UNAVAILABLE` with the `phase` and `reason`. On a controller connection, `await pack.status()` says why a pack has no artwork. `onError` hears of an outage once, and `onRestored` when it is over. The [consumer guide](https://github.com/solarcloud7/clusterio-asset-library/blob/main/docs/consumers/integrating.md) lists the codes and states.

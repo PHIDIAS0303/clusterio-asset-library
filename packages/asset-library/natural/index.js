@@ -1,8 +1,6 @@
-import {color, layerRole, sheetCell, sheetOf, specialEffect} from "../images/layers.js";
+import {positive, record, selectFrame, singleSheet, uint} from "./sheet.js";
 
-const record = value => value !== null && typeof value === "object" && !Array.isArray(value);
-const uint = value => Number.isInteger(value) && value >= 0 && value <= 0xffffffff;
-const positive = value => uint(value) && value > 0;
+export {treePicture} from "./trees.js";
 
 function fluidField(prototype) {
   if (prototype?.category === "basic-fluid") return "category";
@@ -39,12 +37,10 @@ function selectBody(prototype, state, gaps, fluid, wells) {
   const layered = fluid && Array.isArray(stages?.layers) && stages.layers.length === 1;
   const path = layered ? "stages.layers[0]" : "stages.sheet";
   const sheet = layered ? stages.layers[0] : stages?.sheet;
-  if (!record(stages) || Object.keys(stages).length !== 1 || !record(sheet) || sheet.layers !== undefined ||
-      sheet.stripes !== undefined || sheet.filenames !== undefined || sheet.frame_sequence !== undefined ||
-      (sheet.run_mode ?? "forward") !== "forward" || (sheet.repeat_count ?? 1) !== 1) {
+  if (!record(stages) || Object.keys(stages).length !== 1 || !singleSheet(sheet)) {
     return gap("stages", "unsupported-layout");
   }
-  const {frame_count: columns = 1, variation_count: rows = layered ? 1 : undefined, line_length = 0, filename, scale = 1} = sheet;
+  const {frame_count: columns = 1, variation_count: rows = layered ? 1 : undefined, line_length = 0} = sheet;
   if (!positive(columns) || !positive(rows) || !Number.isSafeInteger(rows * columns) ||
       line_length !== 0 && line_length !== columns) {
     return gap(path, "unsupported-layout");
@@ -57,29 +53,10 @@ function selectBody(prototype, state, gaps, fluid, wells) {
   if (gaps.length) return;
   const row = richness(counts, rows, amount);
   if (row === undefined) return gap("stage_counts", "invalid-stage-counts");
-  if (typeof filename !== "string" || !filename) return gap(path, "missing-file");
-  if (layerRole(sheet) !== "body" || specialEffect(sheet, "body") || sheet.apply_runtime_tint || sheet.tint_as_overlay) {
-    return gap(path, "unsupported-effect");
-  }
-  const base = sheetOf(sheet), {width, height, x, y} = base;
-  const [w, h] = Array.isArray(sheet.size) ? sheet.size : [sheet.size, sheet.size];
-  if (![width, height].every(positive) || !uint(x) || !uint(y) ||
-      sheet.size !== undefined && (w !== width || h !== height) ||
-      !Number.isSafeInteger(x + columns * width) || !Number.isSafeInteger(y + rows * height)) {
-    return gap(path, "invalid-geometry");
-  }
-  const {shift = [0, 0]} = sheet;
-  const offset = Array.isArray(shift) ? shift : [shift?.x, shift?.y];
-  const channels = Array.isArray(sheet.tint) ? sheet.tint : [sheet.tint?.r, sheet.tint?.g, sheet.tint?.b, sheet.tint?.a];
-  if (offset.length !== 2 || !Number.isFinite(offset[0]) || !Number.isFinite(offset[1]) ||
-      !Number.isFinite(scale) || scale <= 0 || typeof randomizeVisualPosition !== "boolean" ||
-      sheet.tint !== undefined && !Array.isArray(sheet.tint) && !record(sheet.tint) ||
-      channels.some(c => c !== undefined && !Number.isFinite(c))) {
-    return gap(path, "invalid-transform");
-  }
-  const region = sheetCell(base, row * columns + graphicsVariation - 1, columns);
-  return {path, filename, region, role: "body", scale, shift: [...offset], blend: "normal",
-    tint: color(sheet.tint), renderLayer: "resource", randomizeVisualPosition};
+  const frame = selectFrame(sheet, row * columns + graphicsVariation - 1, columns, rows);
+  if (typeof frame === "string") return gap(path, frame);
+  if (typeof randomizeVisualPosition !== "boolean") return gap(path, "invalid-transform");
+  return {path, ...frame, renderLayer: "resource", randomizeVisualPosition};
 }
 
 function effectGaps(prototype, well, gaps) {

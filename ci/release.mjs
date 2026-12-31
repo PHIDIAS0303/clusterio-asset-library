@@ -39,6 +39,8 @@ const files = [
   "machines/tints.js",
   "natural/index.d.ts",
   "natural/index.js",
+  "natural/sheet.js",
+  "natural/trees.js",
   "offline/cache.js",
   "offline/definitions.js",
   "offline/exporter.js",

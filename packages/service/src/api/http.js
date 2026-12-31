@@ -128,6 +128,7 @@ async function route(service, request, role) {
     if (read && action === "pipes" && parts.length === 4) return service.pipes(name);
     if (read && action === "vehicles" && parts.length === 4) return service.vehicles(name);
     if (post && action === "machines" && parts.length === 4) return service.machines(name, await body(request));
+    if (post && action === "trees" && parts.length === 4) return service.trees(name, await body(request));
     if (post && action === "natural" && parts.length === 4) {
       return service.natural(name, await body(request), {wells: url.searchParams.get("wells") === "true"});
     }

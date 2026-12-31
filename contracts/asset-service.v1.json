@@ -227,6 +227,90 @@
         }}
       }
     },
+    "treeState": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "graphicsVariation": {"type": ["number", "null"]}, "treeStageIndex": {"type": ["number", "null"]},
+        "treeColorIndex": {"type": ["number", "null"]}, "treeGrayStageIndex": {"type": ["number", "null"]}
+      }
+    },
+    "treeQueries": {"type": "array", "minItems": 1, "maxItems": 256, "items": {
+      "type": "object", "required": ["type", "name"], "additionalProperties": false,
+      "properties": {
+        "type": {"const": "tree"}, "name": {"$ref": "#/definitions/name"}, "state": {"$ref": "#/definitions/treeState"}
+      }
+    }},
+    "treeLayer": {
+      "type": "object", "required": ["role", "part", "path", "filename", "region", "scale", "shift", "tint", "blend", "source"],
+      "properties": {
+        "role": {"const": "body"}, "part": {"enum": ["picture", "trunk", "leaves"]},
+        "path": {"type": "string", "pattern": "^(pictures\\[[0-9]+\\]|variations\\[[0-9]+\\]\\.(trunk|leaves))$"},
+        "filename": {"$ref": "#/definitions/name"}, "region": {"$ref": "#/definitions/region"},
+        "scale": {"type": "number", "exclusiveMinimum": 0}, "shift": {"$ref": "#/definitions/vector"},
+        "tint": {"anyOf": [{"type": "null"}, {"$ref": "#/definitions/layerStyle/properties/tint"}]},
+        "blend": {"const": "normal"}, "source": {"$ref": "#/definitions/sheet"}
+      }
+    },
+    "trees": {
+      "type": "object", "required": ["revision", "rows"],
+      "properties": {
+        "revision": {"$ref": "#/definitions/digest"},
+        "rows": {"type": "array", "minItems": 1, "maxItems": 256, "items": {
+          "type": "object", "required": ["type", "name", "state", "complete", "layers", "gaps", "excluded"],
+          "properties": {
+            "type": {"const": "tree"}, "name": {"$ref": "#/definitions/name"}, "state": {"$ref": "#/definitions/treeState"},
+            "complete": {"type": "boolean"},
+            "gaps": {"type": "array", "items": {
+              "type": "object", "required": ["part", "field", "reason"],
+              "properties": {
+                "part": {"enum": ["tree", "picture", "trunk", "leaves", "effect"]}, "field": {"type": "string"}, "reason": {"type": "string"}
+              }
+            }},
+            "excluded": {"type": "array", "items": {
+              "type": "object", "required": ["path", "reason"],
+              "properties": {"path": {"type": "string"}, "reason": {"enum": ["shadow", "normal-map", "reflection", "leafless"]}}
+            }},
+            "layers": {"type": "array", "maxItems": 2, "items": {"$ref": "#/definitions/treeLayer"}}
+          },
+          "if": {"properties": {"complete": {"const": true}}},
+          "then": {
+            "properties": {
+              "state": {"type": "object", "required": ["graphicsVariation"], "properties": {
+                "graphicsVariation": {"$ref": "#/definitions/positive"}
+              }},
+              "layers": {"type": "array", "minItems": 1, "items": {"$ref": "#/definitions/layerStyle"}},
+              "gaps": {"type": "array", "maxItems": 0}
+            },
+            "oneOf": [
+              {"properties": {
+                "state": {"type": "object", "properties": {
+                  "treeStageIndex": {"enum": [null, 1]}, "treeColorIndex": {"enum": [null, 1]}, "treeGrayStageIndex": {"enum": [null, 0]}
+                }},
+                "layers": {"type": "array", "maxItems": 1, "items": {"type": "object", "properties": {"part": {"const": "picture"}}}},
+                "excluded": {"type": "array", "maxItems": 0}
+              }},
+              {"properties": {
+                "state": {"type": "object", "required": ["treeStageIndex"], "properties": {"treeStageIndex": {"const": 4}}},
+                "layers": {"type": "array", "maxItems": 1, "items": {"type": "object", "properties": {"part": {"const": "trunk"}}}},
+                "excluded": {"type": "array", "contains": {"type": "object", "properties": {"reason": {"const": "leafless"}}}}
+              }},
+              {"properties": {
+                "state": {"type": "object", "required": ["treeStageIndex", "treeColorIndex", "treeGrayStageIndex"], "properties": {
+                  "treeStageIndex": {"enum": [1, 2, 3]}, "treeColorIndex": {"$ref": "#/definitions/positive"},
+                  "treeGrayStageIndex": {"type": "integer", "minimum": 0, "maximum": 15}
+                }},
+                "layers": {"type": "array", "minItems": 2, "maxItems": 2, "items": [
+                  {"type": "object", "properties": {"part": {"const": "trunk"}}},
+                  {"type": "object", "properties": {"part": {"const": "leaves"}}}
+                ]},
+                "excluded": {"type": "array", "items": {"type": "object", "properties": {"reason": {"not": {"const": "leafless"}}}}}
+              }}
+            ]
+          },
+          "else": {"properties": {"gaps": {"type": "array", "minItems": 1}}}
+        }}
+      }
+    },
     "railHeading": {"enum": [0, 2, 4, 6, 8, 10, 12, 14]},
     "railProfile": {
       "type": "object",
