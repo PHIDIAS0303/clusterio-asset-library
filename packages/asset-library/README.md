@@ -159,6 +159,38 @@ step establishes the phase of bubbles or smoke. A service with only solid ore su
 `unsupported-fluid-stage` for wells. Pass `{wells: false}` as the third argument to `naturalPicture`
 to reproduce that behavior offline.
 
+## Nauvis trees offline
+
+Use `treePicture` with a tree prototype and observations from the same pack. The selector returns
+native source rectangles in trunk then leaf order, with each part's own scale and shift in tiles.
+The caller supplies the observations, resolves the original files and places the tree.
+
+```js
+import {treePicture} from "@solarcloud7/clusterio-asset-library/natural";
+
+const picture = treePicture(prototype, {
+  graphicsVariation: 2, treeStageIndex: 3, treeColorIndex: 1, treeGrayStageIndex: 0,
+});
+for (const {part, field, reason} of picture.gaps) console.warn(part, field, reason);
+for (const {part, filename, region, tint} of picture.layers) {
+  console.log(part, filename, region, tint === null ? "color unresolved" : tint);
+}
+```
+
+- For the 15 layered Nauvis types, `graphicsVariation` selects a one-based entry in `variations`.
+  The first three `treeStageIndex` values select the three leaf cells from left to right. Stage 4
+  is leafless. A missing stage leaves the trunk available. The selector reports intentionally
+  omitted leaves, shadows, normal maps and water reflections in `excluded`.
+- `treeColorIndex` is one-based within this prototype's `colors`. `treeGrayStageIndex` starts at zero.
+  The leaf tint and gray-stage rules still need visual verification. Layered trees report
+  `complete: false` and `tint: null` even when the source cells are known. Never substitute white
+  for a missing tint. A leafless tree still has an unresolved gray stage.
+- The five dry and dead types use a single entry in `pictures`. Only `graphicsVariation` is
+  required. Missing or invalid variation gives no layers for either layout.
+
+`complete` covers static selection only. It does not verify file availability or image bounds.
+The service's `getNaturalPictures` remains limited to resources.
+
 ## Errors, missing artwork and tests
 
 Each error of a connection has a stable `code`, such as `SELECTION_UNAVAILABLE` with the `phase` and `reason`. On a controller connection, `await pack.status()` says why a pack has no artwork. `onError` hears of an outage once, and `onRestored` when it is over. The [consumer guide](https://github.com/solarcloud7/clusterio-asset-library/blob/main/docs/consumers/integrating.md) lists the codes and states.
