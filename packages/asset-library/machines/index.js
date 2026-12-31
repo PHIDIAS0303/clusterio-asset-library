@@ -130,7 +130,7 @@ export function machinePicture(prototype, options = {}) {
     // A parked part keeps its frame, whatever `frame` the application asks for.
     const frames = context.frame === undefined ? source.frames : 1;
     layers.push({path, role, ...source, frames, animationSpeed, scale, shift, x, y, width, height,
-      renderLayer: context.renderLayer, secondaryDrawOrder: context.order, blend, ...(asked ? {depth: context.depth ?? 0} : {}),
+      renderLayer: context.renderLayer, secondaryDrawOrder: context.order, blend, ...(asked ? {depth: 0} : {}),
       ...(context.connection ? {connection: context.connection} : {}),
       tint, tintAsOverlay: !!sprite.tint_as_overlay, runtimeTint: !!sprite.apply_runtime_tint,
       ...chosen});

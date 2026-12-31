@@ -94,10 +94,9 @@ export function connections(selection) {
     const covers = type === "normal" && !pipeTypes.includes(prototype.type) && hasArt(box.pipe_covers);
     const named = [...list(box.enable_working_visualisations) ?? [], ...list(connection.enable_working_visualisations) ?? []];
     const alwaysCovers = crafting.length > 0 && (box.always_draw_covers ?? !Object.hasOwn(box, "pipe_picture"));
-    function draw(key, context) {
+    function draw(key, renderLayer, order) {
       drawn.add(root + "." + key).add(root + "." + key + "." + side);
-      parts.push(() => visitSide(box[key], root + "." + key, side, {...context, offset: target, connection: path,
-        order: box.secondary_draw_orders?.[side] ?? box.secondary_draw_order ?? 1}));
+      parts.push(() => visitSide(box[key], root + "." + key, side, {renderLayer, order, offset: target, connection: path}));
     }
     if (state === undefined) {
       if (covers || hasArt(box[picture]) || named.length) gap(path, "unknown-connection");
@@ -109,10 +108,14 @@ export function connections(selection) {
     }
     if (state === "connected" || (state === "open" && !box.draw_only_when_connected)) {
       for (const name of named) visuals.add(name);
-      if (hasArt(box[picture])) draw(picture, {renderLayer: box.render_layer ?? "object"});
+      if (hasArt(box[picture])) {
+        draw(picture, box.render_layer ?? "object", box.secondary_draw_orders?.[side] ?? box.secondary_draw_order ?? 1);
+      }
     }
-    // A cover is sorted at the y of its own tile and the x of its machine, in `object` whatever the fluid box says.
-    if (covers && (state === "open" || (state === "unused" && alwaysCovers && !hidden))) draw("pipe_covers", {depth: target[1]});
+    // A cover sits at the outer tile but sorts at its machine. Only the target row sets its secondary order.
+    if (covers && (state === "open" || (state === "unused" && alwaysCovers && !hidden))) {
+      draw("pipe_covers", "object", target[1] < 0 ? -64 : 64);
+    }
   }
 
   for (const [root, box] of new Map(rows.map(({root, box}) => [root, box]))) {

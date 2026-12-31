@@ -61,14 +61,41 @@ test("rails and signals of both levels lie on the same scale as the other parts"
   assert.deepEqual(scene(...layers.map((renderLayer, i) => part(renderLayer, -i, -i, {renderLayer}))), layers);
 });
 
-test("a machine lies between the pipes around it, and its covers between the pipes beside them", () => {
+test("the machine and its covers sort together between the surrounding pipes", () => {
   const machine = {type: "assembling-machine", graphics_set: {animation: sprite("body")}, fluid_boxes: [{
     pipe_covers: {north: sprite("north cover"), east: sprite("east cover"), south: sprite("south cover"), west: sprite("west cover")},
     pipe_connections: [{direction: 0, position: [0, -1]}, {direction: 8, position: [0, 1]}]}]};
   const {layers} = machinePicture(machine, {connections: {"fluid_boxes[0].pipe_connections[0]": "open", "fluid_boxes[0].pipe_connections[1]": "open"}});
   const pipes = [part("pipe north-west", 9, 18), part("pipe west", 8, 20), part("pipe east", 12, 20), part("pipe south-west", 9, 22)];
   assert.deepEqual(scene(...layers.map(layer => ({name: layer.filename.replace(".png", ""), x: 10, y: 20, layer})), ...pipes),
-    ["pipe north-west", "north cover", "pipe west", "body", "pipe east", "pipe south-west", "south cover"]);
+    ["pipe north-west", "pipe west", "north cover", "body", "south cover", "pipe east", "pipe south-west"]);
+});
+
+test("covers sort at the machine centre, then at -64 above it and +64 on or below its row", () => {
+  for (const [direction, y, target, order] of [
+    [12, -1, [-2, -1], -64], [12, 0, [-2, 0], 64], [4, 1, [2, 1], 64],
+  ]) {
+    const box = {pipe_connections: [{direction, position: [direction === 4 ? 1 : -1, y]}],
+      pipe_covers: sprite("cover", {shift: [0, -2]}), pipe_picture: sprite("end"),
+      render_layer: "lower-object", secondary_draw_order: 7};
+    const machine = {type: "assembling-machine", graphics_set: {animation: sprite("body")}, fluid_boxes: [box]};
+    const {layers, gaps} = machinePicture(machine, {connections: {"fluid_boxes[0].pipe_connections[0]": "open"}});
+    assert.deepEqual(gaps, []);
+    const cover = layers.find(l => l.filename === "cover.png");
+    assert.deepEqual(cover.shift, [target[0], target[1] - 2]);
+    assert.deepEqual([cover.renderLayer, cover.depth, cover.secondaryDrawOrder], ["object", 0, order]);
+    const end = layers.find(l => l.filename === "end.png");
+    assert.deepEqual([end.renderLayer, end.depth, end.secondaryDrawOrder], ["lower-object", 0, 7]);
+    const subject = part("cover", 0, 0, cover);
+    const marker = (x, y, secondaryDrawOrder) => part("marker", x, y, {secondaryDrawOrder});
+    for (const delta of [-1, 1]) {
+      for (const neighbor of [marker(delta / 64, 0, -100 * delta), marker(0, delta / 64, -100 * delta), marker(0, 0, order + delta)]) {
+        assert.deepEqual(scene(subject, neighbor), delta < 0 ? ["marker", "cover"] : ["cover", "marker"]);
+      }
+    }
+    const tied = marker(0, 0, order);
+    for (const pair of [[tied, subject], [subject, tied]]) assert.deepEqual(pair.toSorted(drawingOrder), pair);
+  }
 });
 
 test("a part without a known render layer throws instead of landing anywhere", () => {

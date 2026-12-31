@@ -32,8 +32,8 @@ test("a tank turns its picture, its connections and their covers together", () =
     const body = picture.layers.find(({filename}) => filename === "tank.png");
     assert.deepEqual([body.region.left, body.depth, body.connection], [left, 0, undefined]);
     for (const [n, [side, , target]] of places.entries()) {
-      const {shift, filename, depth} = picture.layers.find(({connection}) => connection === at(n));
-      assert.deepEqual([filename, shift, depth], ["cover-" + side + ".png", target, target[1]]);
+      const {shift, filename, depth, secondaryDrawOrder} = picture.layers.find(({connection}) => connection === at(n));
+      assert.deepEqual([filename, shift, depth, secondaryDrawOrder], ["cover-" + side + ".png", target, 0, target[1] < 0 ? -64 : 64]);
     }
   }
 });
@@ -144,12 +144,12 @@ test("the layers say how the game sorts them between other entities", () => {
   const box = {pipe_picture: each("pipe"), render_layer: "lower-object", secondary_draw_orders: {north: -1}, secondary_draw_order: 3};
   const order = states => draw(machine(box), states).layers.map(({filename, renderLayer, depth, secondaryDrawOrder}) => [filename.slice(0, -4), renderLayer, depth, secondaryDrawOrder]);
   assert.deepEqual(order("open"), [["pipe-north", "lower-object", 0, -1], ["pipe-south", "lower-object", 0, 3],
-    ["cover-north", "object", -2, -1], ["body", "object", 0, 0], ["cover-south", "object", 2, 3]]);
-  // On the same height the secondary order decides. Its default puts a cover over the body.
+    ["cover-north", "object", 0, -64], ["body", "object", 0, 0], ["cover-south", "object", 0, 64]]);
+  // A cover on the same row as the machine sorts in front, regardless of the box order.
   const beside = {pipe_connections: [{direction: 4, position: [1, 0]}]}, side = extra => files(draw({...machine(), fluid_boxes: [{pipe_covers: covers, ...beside, ...extra}]}, "open"));
   assert.deepEqual(side({}), ["body", "cover-east"]);
-  assert.deepEqual(draw(machine(), "open").layers.map(({secondaryDrawOrder}) => secondaryDrawOrder), [1, 0, 1]);
-  assert.deepEqual(side({secondary_draw_orders: {east: -1}}), ["cover-east", "body"]);
+  assert.deepEqual(draw(machine(), "open").layers.map(({secondaryDrawOrder}) => secondaryDrawOrder), [-64, 0, 64]);
+  assert.deepEqual(side({secondary_draw_orders: {east: -1}}), ["body", "cover-east"]);
 });
 
 test("a fluid box switches on the visuals it names", () => {
@@ -268,6 +268,8 @@ test("odd values from a mod work as documented or are named, and the rest stays"
   const covered = extra => draw(box(extra), "open").layers.find(({connection}) => connection);
   // One sprite for all sides, one sheet, and a sheet that uses each picture for two directions.
   assert.equal(covered({pipe_covers: art("any")}).filename, "any.png");
+  // An invalid pipe-end order doesn't apply to the cover.
+  assert.equal(covered({secondary_draw_order: 0.5}).secondaryDrawOrder, -64);
   assert.equal(covered({pipe_covers: {sheet: art("sheet", {x: 64, line_length: 1})}}).region.left, 64);
   const repeated = {type: "storage-tank", pictures: {picture: {sheet: art("tank", {frames: 2, frame_repeat: 2})}}};
   assert.deepEqual(sides.map((_, i) => machinePicture(repeated, {direction: i * 4, connections: {}}).layers[0].region.left), [0, 0, 32, 32]);
@@ -281,7 +283,7 @@ test("odd values from a mod work as documented or are named, and the rest stays"
     [box({enable_working_visualisations: "x"}), "fluid_box", "invalid-connection"], [{...box(), fluid_box: null}, "fluid_box", "invalid-connection"],
     [box({pipe_covers: {north: art("a"), south: art("b")}}, {direction: 4}), "fluid_box.pipe_covers", "missing-direction"],
     [box({pipe_covers: {sheet: art("a", {frames: 0})}}), "fluid_box.pipe_covers.sheet", "unsupported-layout"],
-    [box({secondary_draw_order: 0.5}), "fluid_box.pipe_covers.north.layers[0]", "invalid-order"],
+    [box({pipe_picture: art("a"), secondary_draw_order: 0.5}), "fluid_box.pipe_picture", "invalid-order"],
     [box({pipe_picture: art("a"), render_layer: "sky"}), "fluid_box.pipe_picture", "unsupported-render-layer"],
   ]) {
     const direction = path === at(0) && prototype.fluid_box.pipe_connections[0].positions ? 4 : 0;
