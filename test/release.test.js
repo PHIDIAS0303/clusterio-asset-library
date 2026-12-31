@@ -9,7 +9,7 @@ import {test} from "node:test";
 import {gzipSync, gunzipSync} from "node:zlib";
 import {inspect, normalizeGzip, releaseTag, validateLibrary, registry} from "../ci/release.mjs";
 import {checkCandidate, checkPromotionContext, finalize, nextStep, publish} from "../ci/publish.mjs";
-import {nextBetaVersion, parseStableVersion, repackLibraryTarball} from "../ci/promote.mjs";
+import {latestStableVersion, nextBetaVersion, nextStableVersion, parseStableVersion, repackLibraryTarball, resolveTargetVersion} from "../ci/promote.mjs";
 
 const release = {...releaseTag("v1.2.3"), packages: {
   "asset-library": {name: "@solarcloud7/clusterio-asset-library", file: "asset-library.tgz", integrity: "sha512-first", shasum: "hash"},
@@ -78,6 +78,9 @@ test("only main dispatch can promote the tested artifact through both approvals"
   const pkg = JSON.parse(await readFile(new URL("../packages/asset-library/package.json", import.meta.url)));
   assert.equal(pkg.repository.url, `git+https://github.com/${context.GITHUB_REPOSITORY}.git`);
   assert.deepEqual(Object.keys(workflow.on), ["workflow_dispatch"]);
+  assert.deepEqual(workflow.on.workflow_dispatch.inputs.bump.options, ["patch", "minor", "major"]);
+  assert.equal(workflow.on.workflow_dispatch.inputs.bump.default, "patch");
+  assert.equal(workflow.on.workflow_dispatch.inputs.version.required, false);
   const {jobs} = workflow;
   assert.equal(jobs.checks.uses, "./.github/workflows/ci.yml");
   assert.equal(jobs.checks.if, `github.repository == '${context.GITHUB_REPOSITORY}' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'`);
@@ -125,6 +128,13 @@ test("promotion helpers validate versions, increment betas, and require main wor
   for (const bad of ["0.10.2-beta.1", "latest", "1.2", ""]) assert.throws(() => parseStableVersion(bad));
   assert.equal(nextBetaVersion("0.10.2", [], []), "0.10.2-beta.1");
   assert.equal(nextBetaVersion("0.10.2", ["0.10.2-beta.1"], ["v0.10.2-beta.3"]), "0.10.2-beta.4");
+  assert.equal(latestStableVersion(["0.10.1", "0.11.0-beta.1"], ["v0.9.0", "v0.11.0-beta.2"]), "0.10.1");
+  assert.equal(nextStableVersion("patch", ["0.10.1", "0.11.0-beta.1"], []), "0.10.2");
+  assert.equal(nextStableVersion("minor", ["0.10.1", "0.11.0-beta.1"], []), "0.11.0");
+  assert.equal(nextStableVersion("major", ["0.10.1"], ["v0.10.2"]), "1.0.0");
+  assert.equal(resolveTargetVersion({bump: "minor", version: ""}, ["0.10.1"], []), "0.11.0");
+  assert.equal(resolveTargetVersion({bump: "patch", version: "0.12.0"}, ["0.10.1"], []), "0.12.0");
+  assert.throws(() => nextStableVersion("preminor", ["0.10.1"], []));
   assert.equal(checkPromotionContext(context, "v0.10.2-beta.1"), "v0.10.2-beta.1");
   for (const patch of [
     {GITHUB_EVENT_NAME: "push"}, {GITHUB_EVENT_NAME: "pull_request"}, {GITHUB_EVENT_NAME: "workflow_run"},
