@@ -360,7 +360,7 @@ that doesn't exist, returns no layers, and `gaps` only says why.
 | `frame` | Steps since the start of the animation, from 0. Each layer starts over after its own `frames` steps |
 | `active` | `true` shows the running instead of the idle animation. Effects such as smoke and fire stay excluded |
 | `recipeAssigned` | Pass `false` only when the machine has no recipe. Recipe-colored working visuals are then excluded with reason `no-recipe`. Pass `true` for an assigned recipe or omit the option when unknown. Both keep the layers and their `recipeTint` requirements, even when idle |
-| `fluidEmpty` | With `connections`, pass `true` for an observed empty storage tank, `false` for a tank with fluid, or omit it for unknown contents |
+| `fluidEmpty` | With `connections`, pass `true` for an observed empty pump or tank, `false` for fluid present, or omit for unknown contents. A pump with a fluid animation also needs `active: false` |
 | `state`, `waypoint` | A visual state by its name, and a stop of a drill's head. The default is the first one |
 | `wet`, `flipped` | `true` selects another graphics set of the prototype: `wet_mining_graphics_set`, `graphics_set_flipped` or `wet_mining_graphics_set_flipped`. Check that it exists first, because most machines have no flipped set and mirroring the picture would be wrong |
 | `enabledVisuals` | Names of optional parts to show, such as the pipes of a foundry |
@@ -471,8 +471,25 @@ Layers of a pipe end or cover have the `path` of their `connection`. The parts t
 An empty storage tank draws its window background behind the body, centered on
 `window_bounding_box` plus the sprite's shift. Its fluid and flow layers are excluded.
 Open ports alone say nothing about the contents. For filled or unobserved tanks the
-window and fluid layers remain `unsupported-fluid` gaps. Pump fluid animations
-remain gaps. Heat pipe connections stay in `excluded`.
+window and fluid layers remain `unsupported-fluid` gaps. A zero box at the origin
+can stand for no window with the one-pixel transparent core placeholder.
+
+For a plain linked tank port, the link has no surface tile. Its path appears
+in an `unknown-connection` gap instead of in the list of positioned connections.
+If the tank is empty and the link is observed unpaired, pass `fluidEmpty: true`
+and `"open"` at that path. Leave unknown links out. Connected links, unused
+links and links with unverified artwork stay incomplete.
+
+A pump with a fluid animation keeps an `unsupported-fluid` gap until the caller
+reports both `active: false` and `fluidEmpty: true`. An idle dry pump still
+draws its glass and observed pipe covers. At 64 pixels per tile a native body
+can repeat a row or column. Draw **every** region in order, even if the path
+and sheet recur. Adjacent pieces share source pixels but have separate
+destinations. On each axis, the native rule covers an aligned cell with output
+pixels from −101 through 96 and fractional origins from 0.25 through 0.75 at 1/40-pixel
+steps with at most one repeat. Unsupported native shifts return
+`unsupported-layout`. Other output sizes retain ordinary placement and resizing.
+Pumps without a fluid animation retain their existing structural selection.
 
 An idle fusion reactor has separate neighbor links. Report every fluid port as
 `"open"` and set `fusionDisconnected: true` only when both observations are

@@ -105,7 +105,8 @@ export interface MachineOptions {
   active?: boolean;
   /** False excludes recipe-colored visuals. True or omitted (unknown) keeps their tint requirements. */
   recipeAssigned?: boolean;
-  /** With connections, true selects an observed empty storage tank. Omit for unknown contents. */
+  /** With connections, true means observed empty. A pump with a fluid animation also needs active: false.
+   * False means filled. Omit for unknown contents. Open ports alone don't imply either state. */
   fluidEmpty?: boolean;
   /** Zero-based stopped drill waypoint. */
   waypoint?: number;
@@ -116,7 +117,8 @@ export interface MachineOptions {
   /**
    * Adds the pipe ends and covers, and `connections` to the answer. Each key is the `path` of a connection. Pass `{}` to
    * learn them. One that is missing here and changes the picture is a gap. Storage tanks, underground pipes, pumps and
-   * valves have a picture only with this option.
+   * valves have a picture only with this option. A plain linked tank port has no surface tile. Its gap
+   * names the path. Pass "open" only for an observed unpaired link on an empty tank.
    */
   connections?: Readonly<Record<string, ConnectionState | undefined>>;
   /** Names of optional working visuals enabled by the application. */
@@ -126,7 +128,8 @@ export interface MachineOptions {
 }
 
 export interface MachineLayer extends LayerStyle {
-  /** The place of the definition in the prototype, such as `graphics_set.animation.north.layers[0]`. Not a file. */
+  /** The place of the definition in the prototype, such as `graphics_set.animation.north.layers[0]`.
+   * A native pump body can contribute several adjacent regions with this same path. */
   path: string;
   /** The game's own file that contains the picture, such as `__base__/graphics/entity/lab/lab.png`. */
   filename: string;

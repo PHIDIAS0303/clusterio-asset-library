@@ -16,8 +16,15 @@ const tank = extra => ({type: "storage-tank", pictures: {picture: {sheets: [{fil
   pipe_connections: [{direction: 0, position: [-1, -1]}, {direction: 4, position: [1, 1]}]}});
 const tanks = {tank: tank(), reservoir: {...tank(), window_bounding_box: [[0, 0], [1, 1]],
   pictures: {...tank().pictures, window_background: {filename: sheet, size: 1, x: 3}, flow_sprite: {filename: sheet, size: 1, x: 4}}},
+  cross: {...tank(), window_bounding_box: [[0, 0], [0, 0]], pictures: {...tank().pictures,
+    window_background: {filename: "__core__/graphics/empty.png", width: 1, height: 1}}},
+  link: {...tank(), fluid_box: {pipe_connections: [{direction: 0, position: [0, 0]}, {connection_type: "linked", linked_connection_id: 0}]}},
   lost: tank({pipe_covers: {...covers, north: {filename: "__base__/gone.png", size: 1}}}),
   beyond: tank({pipe_covers: {...covers, north: {filename: sheet, size: 1, x: 6}}})};
+const idlePump = glass => ({type: "pump", animations: {filename: sheet, size: 1, scale: 0.5, shift: [1 / 128, 1 / 128]},
+  glass_pictures: {filename: glass, size: 1, x: 1}, fluid_animation: {filename: sheet, size: 1, x: 2}});
+const pumps = {dry: idlePump(sheet), broken: idlePump("__base__/missing.png"),
+  shifted: {...idlePump(sheet), animations: {filename: sheet, width: 6, height: 1, scale: 0.5, shift: [-1.5 / 64, 0.5 / 64]}}};
 
 async function setup(t) {
   const f = await scenario(t);
@@ -28,7 +35,7 @@ async function setup(t) {
   const mixer = {type: "assembling-machine", graphics_set: {animation: {filename: sheet, size: 1},
     working_visualisations: [{always_draw: true, apply_recipe_tint: "secondary", animation: {filename: sheet, size: 1, x: 1}}]}};
   const service = await openService({...f.options, run: (binary, args, {cwd}) => emitDump(cwd,
-    {...prototypes(), "storage-tank": tanks, "assembling-machine": {mixer},
+    {...prototypes(), "storage-tank": tanks, pump: pumps, "assembling-machine": {mixer},
       reactor: {tower: reactor(sheet), broken: reactor("__base__/gone.png")}})});
   const http = await listen(service, {readToken: "read"}), client = AssetLibrary.connectService({url: http.url, token: "read"});
   t.after(async () => { await client.close(); await http.close(); await service.close(); });
@@ -109,6 +116,45 @@ test("the service gives the same answers as the library offline, with the pixels
   assert.deepEqual(await Promise.all(reservoirs[0].layers.map(({image, region}) => redAt(image, region))), [20, 2]);
   const {decodes, crops, encodes} = service.stats().processing;
   assert.deepEqual([decodes, crops, encodes], [0, 0, 0]);
+});
+
+test("dry pumps and windowless tanks keep their observations and original sheets through the service", async t => {
+  const {service, snapshot} = await setup(t);
+  const connections = {[key(0)]: "open", [key(1)]: "open"}, dry = {active: false, fluidEmpty: true, connections: {}};
+  const queries = [{type: "pump", name: "dry", options: dry}, {type: "pump", name: "dry", options: {...dry, fluidEmpty: false}},
+    query("cross", {fluidEmpty: true, connections}), query("link", {fluidEmpty: true, connections}),
+    query("link", {fluidEmpty: true, connections: {[key(0)]: "open"}}), query("link", {connections})];
+  const result = await snapshot.getMachines(queries);
+  for (const [i, {type, name, layers, ...info}] of result.entries()) {
+    const offline = machinePicture((type === "pump" ? pumps : tanks)[name], queries[i].options);
+    assert.deepEqual({...info, layers: layers.map(({source, image, ...l}) => l)}, JSON.parse(JSON.stringify(offline)));
+  }
+  assert.deepEqual(result.map(r => r.gaps.map(g => g.reason)),
+    [[], ["unsupported-fluid"], [], [], ["unknown-connection"], ["unsupported-fluid"]]);
+  assert.deepEqual(await Promise.all(result[0].layers.map(({image, region}) => redAt(image, region))), [1, 2]);
+  assert.deepEqual(result[2].layers.map(l => l.region.left), [2, 0, 3]);
+  assert.deepEqual(result[3].connections.map(c => c.path), [key(0)]);
+  const [lost] = await snapshot.getMachines([{type: "pump", name: "broken", options: dry}]);
+  assert.deepEqual(lost.gaps, [{path: "glass_pictures", reason: "missing-file"}]);
+  assert.deepEqual(lost.layers.map(l => l.path), ["animations"]);
+  assert.equal(service.stats().processing.crops, 0);
+});
+
+test("adjacent native pump regions reuse a column of the same original frame", async t => {
+  const {snapshot, service} = await setup(t);
+  const options = {active: false, fluidEmpty: true, connections: {}};
+  const [row] = await snapshot.getMachines([{type: "pump", name: "shifted", options}]);
+  assert.deepEqual(row.gaps, []);
+  assert.deepEqual(row.layers.map(l => l.path), ["animations", "animations", "glass_pictures"]);
+  const parts = row.layers.slice(0, 2);
+  assert.deepEqual(parts.map(l => [l.x, l.y, l.width]), [[-5, 0, 3], [-2, 0, 4]]);
+  const requests = parts.map(({source: {path, sha256}, region}) => ({kind: "region", path, sha256, region, sourcePixels: true}));
+  for (let i = 0; i < 2; i++) {
+    const prepared = await snapshot.batch(requests);
+    const reds = await Promise.all(prepared.map(async r => [...await r.layers[0].image.toRGBA()].filter((v, i) => i % 4 === 0)));
+    assert.deepEqual(reds, [[1, 2, 10], [10, 20, 30, 40]]);
+  }
+  assert.equal(service.stats().processing.crops, 2);
 });
 
 test("a missing file or frame and an unknown machine are gaps beside what works", async t => {

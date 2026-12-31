@@ -71,16 +71,37 @@ function place(connection, {sides, options: {direction = 0, flipped}}) {
   return {type, side, position: at, target: [at[0] + outward[side][0], at[1] + outward[side][1]]};
 }
 
+// An unpaired tank link has no target tile. Only accept a plain link without
+// surface artwork or effects. Its path is still a valid key in the caller's observations.
+function plainTankLink(connection) {
+  return connection?.connection_type === "linked" &&
+    Number.isSafeInteger(connection.linked_connection_id) && connection.linked_connection_id >= 0 &&
+    Object.keys(connection).every(k => ["connection_type", "linked_connection_id", "connection_category"].includes(k));
+}
+
 // Returns the connections, the visuals that belong to them, and what draws their pictures.
 export function connections(selection) {
-  const {prototype, options: {connections: states, flipped}, sides, visitSide, gap, exclude} = selection;
+  const {prototype, options: {connections: states, flipped, fluidEmpty}, sides, visitSide, gap, exclude} = selection;
+  const known = new Set();
+  const tank = prototype.type === "storage-tank" ? prototype.fluid_box : undefined;
+  const plain = tank && !tank.enable_working_visualisations && !hasArt(tank);
   const rows = fluidBoxes(selection).flatMap(([root, box]) => list(box.pipe_connections).flatMap((connection, i) => {
-    const path = root + ".pipe_connections[" + i + "]", placed = place(connection, selection), state = states[path];
-    if (typeof placed !== "string") return [{path, root, box, connection, state, ...placed}];
+    const path = root + ".pipe_connections[" + i + "]", state = states[path];
+    if (plain && box === tank && plainTankLink(connection)) {
+      known.add(path);
+      if (state === undefined) gap(path, "unknown-connection");
+      else if (state !== "open") gap(path, "unsupported-connection");
+      else if (fluidEmpty !== true) gap(path, "unsupported-fluid");
+      return [];
+    }
+    const placed = place(connection, selection);
+    if (typeof placed !== "string") {
+      known.add(path);
+      return [{path, root, box, connection, state, ...placed}];
+    }
     gap(path, placed);
     return [];
   }));
-  const known = new Set(rows.map(({path}) => path));
   // These names come from the application, in any number and length. They stay out of the lists that are searched again.
   const missing = Object.keys(states).filter(path => !known.has(path)).map(path => ({path, reason: "missing-connection"}));
 
