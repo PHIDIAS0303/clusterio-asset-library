@@ -184,6 +184,22 @@ test("juvenile and mature foliage desaturate even with a white palette entry", a
   }
 });
 
+test("the last gray stage reaches the same tint from both sides of red", async () => {
+  const p = plant();
+  p.colors = [[233, 224, 218], [233, 218, 224]];
+  for (const left of [50, 0]) {
+    for (const color of [1, 2]) {
+      const picture = plantPicture(p, {...age(left), treeColorIndex: color, treeGrayStageIndex: 15});
+      const leaf = picture.inputs.find(i => i.part === "leaves");
+      assert.deepEqual(leaf.tint.map(c => c * 255), [233, 231, 225, 255]);
+      const result = await renderPlant(picture, ({part}) =>
+        part.endsWith("_alpha") ? Uint8Array.of(255, 0, 0, 0) : Uint8Array.of(200, 120, 40, 255));
+      assert.ok(result.complete);
+      assert.deepEqual([...result.layers.at(-1).rgba], [82, 82, 79, 255]);
+    }
+  }
+});
+
 test("a gray leaf rounds half bytes after converting both its stage and its palette", async () => {
   const p = plant();
   p.colors.push([220, 255, 255]);

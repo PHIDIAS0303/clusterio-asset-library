@@ -43,6 +43,7 @@ test("an offline browser renders juvenile and mature cells without a service or 
 
   const {prototype, width, height, data} = plantGrid("__paint__/grid.png");
   const observations = [100, 76, 50, 37, 1, 0].map(t => ({...age(t, 2), treeColorIndex: 2, treeGrayStageIndex: 7}));
+  observations.push({...age(37, 2), treeColorIndex: 3, treeGrayStageIndex: 15});
   const rendered = await page.evaluate(async ({prototype, width, height, bytes, observations}) => {
     const {plantPicture, renderPlant} = await import("https://offline.invalid/natural/index.js");
     const image = new globalThis.ImageData(new Uint8ClampedArray(bytes), width, height);

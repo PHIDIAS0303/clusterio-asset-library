@@ -52,6 +52,7 @@ export function plantCell(width, height, sample = (x, y) => [x % 256, y % 256, 3
 // margins. Both reference the same small mound below the seven body rows.
 export function plantGrid(filename) {
   const prototype = plant(filename, 1, 2);
+  prototype.colors.push([233, 218, 224]);
   const w = 32, h = 24, width = w * 2, height = h * 7 + 6;
   for (const [v, {trunk, leaves}] of prototype.variations.entries()) {
     for (const input of [trunk, leaves, ...Object.values(prototype.growth_variations[v])]) {

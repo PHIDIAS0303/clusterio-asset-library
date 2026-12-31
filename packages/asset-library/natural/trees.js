@@ -30,7 +30,9 @@ export function leafTint(rgba, gray) {
   const target = hue > 44 + 180 ? 44 + 360 : 44;
   // Round each weighted hue before summing. The order affects byte boundaries.
   const degreesAtStage = f(f(hue * f(1 - stage)) + f(target * stage));
-  const h = f(degreesAtStage / 60);
+  // Wrap before dividing. Rounding the sector for 404 degrees loses
+  // precision compared with 44 degrees and can lower green by a byte.
+  const h = f((degreesAtStage % 360) / 60);
   const s = f(f(delta / v) * f(1 - stage / 2));
   const i = Math.floor(h), fraction = f(h - i);
   const p = f(v * f(1 - s));

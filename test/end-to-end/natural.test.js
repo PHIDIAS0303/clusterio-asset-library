@@ -360,7 +360,9 @@ test("neighboring growth maps render byte-for-byte through the region cache, inc
   const queries = [1, 2].flatMap(v => [100, 80, 50, 37, 10, 1, 0, -1].map(left => ({
     type: "plant", name: "grid", state: {...age(left, v), treeGrayStageIndex: 7, treeColorIndex: 2},
   })));
+  queries.push({type: "plant", name: "grid", state: {...age(0, 2), treeGrayStageIndex: 15, treeColorIndex: 3}});
   const rows = await snapshot.getPlantPictures(queries);
+  assert.deepEqual(rows.at(-1).inputs[1].tint.map(c => c * 255), [233, 231, 225, 255]);
   const expected = [];
   for (const [i, state] of [[0, {...rows[0].state, graphicsVariation: 2}], [7, {...rows[7].state, treeColorIndex: null}]]) {
     const stale = await renderPlant({...rows[i], state}, snapshot);
