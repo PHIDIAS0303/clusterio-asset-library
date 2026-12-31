@@ -121,18 +121,22 @@ export async function service(url: string, token: string) {
   }
 }
 
-import {deckPictures, fenceSections, rampFenceEnd, selectDeck, transitionPictures, selectTransition,
+import {deckPictures, fenceSections, rampFenceEnd, sampleRailSupport, selectDeck, transitionPictures, selectTransition,
   type FenceOptions} from "@solarcloud7/clusterio-asset-library/rails/elevated";
 
 export async function elevated(prototype: Record<string, unknown>) {
   const deck = deckPictures("elevated-straight-rail", 0, prototype, (_, col) => [col]);
   const ramp = await transitionPictures("rail-ramp", 0, prototype, ({index}) => [[index], []]);
+  const support = sampleRailSupport({data: new Uint8ClampedArray(16), width: 2, height: 2, x: -1, y: -1});
+  const rgba: Uint8Array | undefined = support?.data;
+  // @ts-expect-error The native offset determines the sample grid and cannot be omitted.
+  sampleRailSupport({data: new Uint8Array(16), width: 2, height: 2});
   const view: FenceOptions = {mode: "first-draw", earlier: [true, false]};
   const end: 2 | 4 | undefined = rampFenceEnd([true, true], view);
   // @ts-expect-error A first draw requires earlier visibility at both ends.
   rampFenceEnd([true, true], {mode: "first-draw"});
   return [selectDeck(deck, "elevated-straight-rail", 0, [false, true], () => false),
-    selectTransition(ramp, [true, false]), end, selectTransition(ramp, [true, true], view),
+    selectTransition(ramp, [true, false]), end, selectTransition(ramp, [true, true], view), rgba,
     selectDeck(deck, "elevated-straight-rail", 0, [true, true], () => false, view),
     fenceSections("elevated-straight-rail", 0, [true, true], () => false, view)];
 }

@@ -694,6 +694,16 @@ at `cutY` in tiles before trimming, and return lower and upper handle lists.
 The supported 2.1.25 layer layout is checked during preparation. A rejected
 layout must not be published as covered.
 
+For a grid-aligned rail support at 32 pixels per tile, compose the visible
+layers at 64 pixels per tile first. Pass `sampleRailSupport({data, width,
+height, x, y})` the tightly packed RGBA bytes and the integer top-left
+offset from the support centre in native pixels. Include any trimming in
+that offset. The helper copies the top-left pixel of each aligned 2 × 2
+block, including alpha, and returns the same fields in 32 px/tile units.
+For example, a crop at `(-4, -3)` starts with column 0 and row 1 at
+`(-2, -1)`. A crop between samples returns `undefined`. Cache this frame
+separately from the native one. This rule applies only to supports.
+
 Cache those tables by pack revision. At draw time supply `selectDeck` with
 the two known connections and a relative same-layer track lookup by type.
 Return `undefined` from the lookup when side-track coverage is incomplete.
