@@ -1,9 +1,8 @@
 {
-  "name": "clusterio-asset-library",
+  "name": "@solarcloud7/clusterio-asset-library",
   "description": "Clusterio Asset Library shares Factorio icons and original textures across applications.",
   "private": true,
   "type": "module",
-  "packageManager": "pnpm@11.25.0",
   "engines": {
     "node": ">=24"
   },
